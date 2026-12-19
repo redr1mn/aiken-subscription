@@ -1,0 +1,12 @@
+# Dependencies & build artifacts
+**/node_modules/
+01_onchain/build/
+.next/
+dist/
+
+# Env & secrets
+**/.env
+**/.env.local
+
+# Local notes
+.vibe-wise/
