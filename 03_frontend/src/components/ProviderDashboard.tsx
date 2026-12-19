@@ -1,0 +1,519 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { Layers, Lock, ShieldAlert, Zap } from "lucide-react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Stack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
+import { useTxTracker } from "@/hooks/use-tx-tracker";
+import { useWallet } from "@/hooks/use-wallet";
+import {
+  evaluateVaultStatusAt,
+  formatAda,
+  formatCountdown,
+  getStatusLabel,
+  getTierLabel,
+  shortenAddress,
+} from "@/lib/format";
+import type {
+  ChainStateResponse,
+  SerializedVaultRecord,
+  VaultStatus,
+} from "@/lib/types";
+
+export interface ProviderDashboardProps {
+  chain: ChainStateResponse;
+  nowMs: number;
+  onRefresh: () => Promise<void>;
+}
+
+type FilterTab = "all" | VaultStatus;
+
+function statusVariant(status: VaultStatus) {
+  if (status === "active") return "success";
+  if (status === "due_collectible") return "warning";
+  return "error";
+}
+
+function tierVariant(tier: "Bronze" | "Silver" | "Gold") {
+  if (tier === "Gold") return "yellow";
+  if (tier === "Silver") return "neutral";
+  return "orange";
+}
+
+export function ProviderDashboard({
+  chain,
+  nowMs,
+  onRefresh,
+}: ProviderDashboardProps) {
+  const { address, wrongNetwork, utxos, collateral, signTx, refreshWallet } =
+    useWallet();
+  const { lockedVaultKeys, runTransaction } = useTxTracker();
+
+  const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+
+  const isLive = chain.mode === "live";
+  const isProviderWallet =
+    Boolean(address) &&
+    address?.toLowerCase() === chain.deployment.providerAddress.toLowerCase();
+  const canCollect =
+    isLive && isProviderWallet && !wrongNetwork && Boolean(collateral);
+
+  const enriched = useMemo(() => {
+    return chain.vaults.map((vault) => {
+      const live = evaluateVaultStatusAt(vault, nowMs);
+      return {
+        vault,
+        status: live.status,
+        msUntilDue: live.msUntilDue,
+      };
+    });
+  }, [chain.vaults, nowMs]);
+
+  const counts = useMemo(() => {
+    let collectible = 0;
+    let insufficient = 0;
+    let active = 0;
+    let collectibleTotalLovelace = 0n;
+    let totalLockedLovelace = 0n;
+
+    for (const row of enriched) {
+      totalLockedLovelace += BigInt(row.vault.balanceLovelace);
+      if (row.status === "due_collectible") {
+        collectible += 1;
+        collectibleTotalLovelace += BigInt(row.vault.classification.nextFeeLovelace);
+      } else if (row.status === "due_insufficient") {
+        insufficient += 1;
+      } else {
+        active += 1;
+      }
+    }
+
+    return {
+      all: enriched.length,
+      due_collectible: collectible,
+      due_insufficient: insufficient,
+      active,
+      collectibleTotalLovelace,
+      totalLockedLovelace,
+    };
+  }, [enriched]);
+
+  const filtered = useMemo(() => {
+    if (activeFilter === "all") return enriched;
+    return enriched.filter((row) => row.status === activeFilter);
+  }, [enriched, activeFilter]);
+
+  const eligibleVisibleKeys = useMemo(() => {
+    return filtered
+      .filter(
+        (r) =>
+          r.status === "due_collectible" &&
+          !lockedVaultKeys.has(r.vault.utxoKey.toLowerCase()),
+      )
+      .map((r) => r.vault.utxoKey);
+  }, [filtered, lockedVaultKeys]);
+
+  const selectedVaults = useMemo(() => {
+    return enriched
+      .filter(
+        (r) =>
+          selectedKeys.has(r.vault.utxoKey) &&
+          r.status === "due_collectible" &&
+          !lockedVaultKeys.has(r.vault.utxoKey.toLowerCase()),
+      )
+      .map((r) => r.vault);
+  }, [enriched, selectedKeys, lockedVaultKeys]);
+
+  const selectedTotalLovelace = useMemo(() => {
+    return selectedVaults.reduce(
+      (sum, v) => sum + BigInt(v.classification.nextFeeLovelace),
+      0n,
+    );
+  }, [selectedVaults]);
+
+  const allEligibleVisibleSelected =
+    eligibleVisibleKeys.length > 0 &&
+    eligibleVisibleKeys.every((k) => selectedKeys.has(k));
+
+  function toggleRow(key: string) {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function toggleAllVisible() {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (allEligibleVisibleSelected) {
+        for (const k of eligibleVisibleKeys) next.delete(k);
+      } else {
+        for (const k of eligibleVisibleKeys) next.add(k);
+      }
+      return next;
+    });
+  }
+
+  async function handleSingleCharge(vault: SerializedVaultRecord) {
+    if (!canCollect || !address || !collateral) return;
+    await runTransaction({
+      kind: "single_charge",
+      label: `Thu phí Member #${vault.state.memberIndex} (${formatAda(
+        vault.classification.nextFeeLovelace,
+      )} tADA)`,
+      lockVaultKeys: [vault.utxoKey],
+      buildPayload: {
+        action: "single_charge",
+        utxoKey: vault.utxoKey,
+        payerAddress: address,
+        utxos,
+        collateral,
+      },
+      signTx,
+      onConfirmed: async () => {
+        setSelectedKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(vault.utxoKey);
+          return next;
+        });
+        await Promise.all([onRefresh(), refreshWallet()]);
+      },
+    });
+  }
+
+  async function handleBatchCollect() {
+    if (!canCollect || !address || !collateral || selectedVaults.length === 0) {
+      return;
+    }
+    const keys = selectedVaults.map((v) => v.utxoKey);
+    const membersLabel = selectedVaults
+      .map((v) => `#${v.state.memberIndex}`)
+      .join(", ");
+
+    const ok = await runTransaction({
+      kind: "batch_charge",
+      label: `Batch Collect ${selectedVaults.length} gói (${membersLabel})`,
+      lockVaultKeys: keys,
+      buildPayload: {
+        action: "batch_charge",
+        utxoKeys: keys,
+        payerAddress: address,
+        utxos,
+        collateral,
+      },
+      signTx,
+      onConfirmed: async () => {
+        setSelectedKeys(new Set());
+        await Promise.all([onRefresh(), refreshWallet()]);
+      },
+    });
+
+    if (ok) {
+      setSelectedKeys(new Set());
+    }
+  }
+
+  const filterTabs: Array<{ id: FilterTab; label: string; count: number }> = [
+    { id: "all", label: "Tất cả", count: counts.all },
+    {
+      id: "due_collectible",
+      label: "Đến hạn (Đủ số dư)",
+      count: counts.due_collectible,
+    },
+    {
+      id: "due_insufficient",
+      label: "Đến hạn (Thiếu số dư)",
+      count: counts.due_insufficient,
+    },
+    { id: "active", label: "Còn hạn", count: counts.active },
+  ];
+
+  return (
+    <Stack gap={4}>
+      {!isProviderWallet ? (
+        <Banner
+          status="warning"
+          icon={<ShieldAlert size={16} strokeWidth={1.75} aria-hidden="true" />}
+          title="Chế độ chỉ đọc (Read-only)"
+          description={`Chỉ ví Provider (${shortenAddress(
+            chain.deployment.providerAddress,
+          )}) mới có quyền ký thu phí đơn và Batch Collect trên chuỗi.`}
+          collapsible={false}
+        />
+      ) : null}
+
+      {/* KPI Strip */}
+      <section className="sv-kpi-strip" aria-label="Tổng quan thu phí">
+        <div className="sv-kpi-cell">
+          <span className="sv-kpi-label">Tổng số Vault</span>
+          <span className="sv-kpi-value">{counts.all}</span>
+          <span className="sv-kpi-note">
+            Oracle kế tiếp: #{chain.oracle.nextIndex}
+          </span>
+        </div>
+        <div className="sv-kpi-cell">
+          <span className="sv-kpi-label">Đến hạn — Đủ số dư</span>
+          <span className="sv-kpi-value">{counts.due_collectible}</span>
+          <span className="sv-kpi-note">
+            Thu ngay: {formatAda(counts.collectibleTotalLovelace)} tADA
+          </span>
+        </div>
+        <div className="sv-kpi-cell">
+          <span className="sv-kpi-label">Đến hạn — Thiếu số dư</span>
+          <span className="sv-kpi-value">{counts.due_insufficient}</span>
+          <span className="sv-kpi-note">
+            Đã tính cả ngưỡng min-UTxO
+          </span>
+        </div>
+        <div className="sv-kpi-cell">
+          <span className="sv-kpi-label">Tổng ADA trong Vault</span>
+          <span className="sv-kpi-value">
+            {formatAda(counts.totalLockedLovelace)}
+          </span>
+          <span className="sv-kpi-note">tADA trên chuỗi Preprod</span>
+        </div>
+      </section>
+
+      {/* Batch Collect Action Bar */}
+      <section className="sv-batch-bar" aria-label="Thao tác thu gộp Batch Collect">
+        <Stack gap={0.5}>
+          <Text type="label" hasTabularNumbers>
+            Đã chọn {selectedVaults.length} gói đủ điều kiện — Tổng thu dự kiến:{" "}
+            {formatAda(selectedTotalLovelace)} tADA
+          </Text>
+          <Text type="supporting" color="secondary">
+            Withdraw-Zero chạy logic kiểm tra tập trung 1 lần trong O(N), tự sắp
+            xếp đồng bộ đầu vào và đầu ra theo thứ tự chính tắc Cardano.
+          </Text>
+        </Stack>
+        <Button
+          label={
+            selectedVaults.length > 0
+              ? `Thu gộp Batch Collect (${selectedVaults.length})`
+              : "Chọn gói để Batch Collect"
+          }
+          variant="primary"
+          size="md"
+          icon={<Layers size={15} strokeWidth={1.75} aria-hidden="true" />}
+          isDisabled={!canCollect || selectedVaults.length === 0}
+          onClick={() => void handleBatchCollect()}
+        />
+      </section>
+
+      {/* Filter Tabs + Responsive Table */}
+      <section className="sv-table-surface">
+        <div className="sv-table-toolbar">
+          <div
+            role="tablist"
+            aria-label="Lọc trạng thái Vault"
+            className="sv-tablist"
+          >
+            {filterTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`filter-tab-${tab.id}`}
+                aria-selected={activeFilter === tab.id}
+                className="sv-tab"
+                onClick={() => setActiveFilter(tab.id)}
+              >
+                <span>{tab.label}</span>
+                <span className="sv-tab-count">{tab.count}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby="vault-table-caption"
+          className="sv-table-wrapper"
+        >
+          {filtered.length === 0 ? (
+            <div style={{ padding: "2rem 1rem" }}>
+              <EmptyState
+                title="Không có Vault nào trong bộ lọc này"
+                description="Chọn tab khác hoặc làm mới dữ liệu để xem trạng thái mới nhất từ Cardano Preprod."
+                isCompact
+              />
+            </div>
+          ) : (
+            <table className="sv-table">
+              <caption id="vault-table-caption" className="sr-only">
+                Danh sách các Vault thuê bao và trạng thái thu phí
+              </caption>
+              <thead>
+                <tr>
+                  <th style={{ width: "44px" }}>
+                    <input
+                      type="checkbox"
+                      className="sv-checkbox"
+                      aria-label="Chọn tất cả gói đủ điều kiện đang hiển thị"
+                      checked={allEligibleVisibleSelected}
+                      disabled={eligibleVisibleKeys.length === 0}
+                      onChange={toggleAllVisible}
+                    />
+                  </th>
+                  <th>Hội viên</th>
+                  <th>Hạng & Chu kỳ</th>
+                  <th>Trạng thái</th>
+                  <th className="num">Số dư / min-UTxO</th>
+                  <th className="num">Phí kỳ tới</th>
+                  <th className="num">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map(({ vault, status, msUntilDue }) => {
+                  const isLocked = lockedVaultKeys.has(
+                    vault.utxoKey.toLowerCase(),
+                  );
+                  const isEligible = status === "due_collectible";
+                  const isSelected = selectedKeys.has(vault.utxoKey);
+                  const tierUpgrading =
+                    vault.classification.nextTier !== vault.tier;
+
+                  return (
+                    <tr
+                      key={vault.utxoKey}
+                      data-selected={isSelected ? "true" : undefined}
+                    >
+                      <td data-label="Chọn Batch">
+                        <input
+                          type="checkbox"
+                          className="sv-checkbox"
+                          aria-label={`Chọn Member #${vault.state.memberIndex} cho Batch Collect`}
+                          checked={isSelected}
+                          disabled={!isEligible || isLocked}
+                          onChange={() => toggleRow(vault.utxoKey)}
+                        />
+                      </td>
+                      <th>
+                        <Stack direction="horizontal" align="center" gap={1.5}>
+                          <span className="tabular">
+                            Member #{vault.state.memberIndex}
+                          </span>
+                          {isLocked ? (
+                            <Lock
+                              size={13}
+                              strokeWidth={2}
+                              aria-label="Đang chờ xác nhận"
+                              style={{ color: "var(--color-text-info)" }}
+                            />
+                          ) : null}
+                        </Stack>
+                      </th>
+                      <td data-label="Hạng & Chu kỳ">
+                        <Stack gap={0.5}>
+                          <Badge
+                            variant={tierVariant(vault.tier)}
+                            label={getTierLabel(vault.tier)}
+                          />
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            {tierUpgrading
+                              ? `Kỳ ${vault.classification.nextCycle}: lên ${vault.classification.nextTier}`
+                              : `Đã đóng ${vault.state.paidCycles} kỳ`}
+                          </Text>
+                        </Stack>
+                      </td>
+                      <td data-label="Trạng thái">
+                        <Stack gap={0.5}>
+                          <Badge
+                            variant={statusVariant(status)}
+                            label={getStatusLabel(status)}
+                          />
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            {msUntilDue === 0
+                              ? "Sẵn sàng đối chiếu hạn"
+                              : `Còn ${formatCountdown(msUntilDue)}`}
+                          </Text>
+                        </Stack>
+                      </td>
+                      <td className="num" data-label="Số dư / min-UTxO">
+                        <Stack gap={0.5} align="end">
+                          <span className="tabular" style={{ fontWeight: 500 }}>
+                            {formatAda(vault.balanceLovelace)} tADA
+                          </span>
+                          <span
+                            className="tabular"
+                            style={{
+                              fontSize: "0.75rem",
+                              color: "var(--color-text-secondary)",
+                            }}
+                          >
+                            min-UTxO: {formatAda(vault.classification.minUtxoLovelace)}
+                          </span>
+                        </Stack>
+                      </td>
+                      <td className="num" data-label="Phí kỳ tới">
+                        <Stack gap={0.5} align="end">
+                          <span className="tabular" style={{ fontWeight: 500 }}>
+                            {formatAda(vault.classification.nextFeeLovelace)} tADA
+                          </span>
+                          {status === "due_insufficient" ? (
+                            <span
+                              className="tabular"
+                              style={{
+                                fontSize: "0.75rem",
+                                color: "var(--color-text-error)",
+                              }}
+                            >
+                              Thiếu{" "}
+                              {formatAda(vault.classification.shortfallLovelace)}{" "}
+                              tADA
+                            </span>
+                          ) : (
+                            <span
+                              className="tabular"
+                              style={{
+                                fontSize: "0.75rem",
+                                color: "var(--color-text-secondary)",
+                              }}
+                            >
+                              Kỳ {vault.classification.nextCycle}
+                            </span>
+                          )}
+                        </Stack>
+                      </td>
+                      <td className="num" data-label="Thao tác">
+                        <Button
+                          label={
+                            isLocked
+                              ? "Đang khóa..."
+                              : isEligible
+                                ? "Thu phí"
+                                : status === "due_insufficient"
+                                  ? "Thiếu số dư"
+                                  : "Chưa đến hạn"
+                          }
+                          variant={isEligible ? "secondary" : "ghost"}
+                          size="sm"
+                          icon={
+                            isEligible && !isLocked ? (
+                              <Zap size={13} strokeWidth={1.75} aria-hidden="true" />
+                            ) : undefined
+                          }
+                          isDisabled={!canCollect || !isEligible || isLocked}
+                          isLoading={isLocked}
+                          onClick={() => void handleSingleCharge(vault)}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+    </Stack>
+  );
+}
