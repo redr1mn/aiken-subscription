@@ -49,6 +49,7 @@ export function WalletMenu() {
     lovelace,
     collateral,
     connecting,
+    refreshingWallet,
     walletError,
     connect,
     disconnect,
@@ -60,6 +61,7 @@ export function WalletMenu() {
   const anchorRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const errorAlertRef = useRef<HTMLDivElement>(null);
 
   const [supportsPopover, setSupportsPopover] = useState(true);
   const [fallbackOpen, setFallbackOpen] = useState(false);
@@ -166,10 +168,20 @@ export function WalletMenu() {
       {address && wallet ? (
         <Button
           ref={triggerRef}
-          label={shortenAddress(address, 8, 6)}
+          label={
+            wrongNetwork
+              ? `Sai mạng · ${shortenAddress(address, 8, 6)}`
+              : shortenAddress(address, 8, 6)
+          }
           variant={wrongNetwork ? "destructive" : "secondary"}
           size="md"
-          icon={<Wallet size={15} strokeWidth={1.75} aria-hidden="true" />}
+          icon={
+            wrongNetwork ? (
+              <AlertTriangle size={15} strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <Wallet size={15} strokeWidth={1.75} aria-hidden="true" />
+            )
+          }
           endContent={
             <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
           }
@@ -178,7 +190,14 @@ export function WalletMenu() {
             : {})}
           {...legacyTriggerProps}
         >
-          <span className="mono-data">{shortenAddress(address, 8, 6)}</span>
+          {wrongNetwork ? (
+            <span>
+              Sai mạng ·{" "}
+              <span className="mono-data">{shortenAddress(address, 6, 4)}</span>
+            </span>
+          ) : (
+            <span className="mono-data">{shortenAddress(address, 8, 6)}</span>
+          )}
         </Button>
       ) : (
         <Button
@@ -259,9 +278,10 @@ export function WalletMenu() {
 
             <Stack direction="horizontal" gap={2} justify="between">
               <Button
-                label="Làm mới ví"
+                label={refreshingWallet ? "Đang làm mới..." : "Làm mới ví"}
                 variant="secondary"
                 size="sm"
+                isLoading={refreshingWallet}
                 icon={<RefreshCw size={13} strokeWidth={1.75} aria-hidden="true" />}
                 onClick={() => void refreshWallet()}
               />
@@ -276,39 +296,14 @@ export function WalletMenu() {
                 }}
               />
             </Stack>
-          </Stack>
-        ) : (
-          <Stack gap={2}>
-            <Text type="label">Chọn ví Cardano Preprod</Text>
-            {installedWallets.length === 0 ? (
-              <Text type="supporting" color="secondary">
-                Không phát hiện tiện ích ví CIP-30 (Eternl, Lace, Nami, Flint)
-                trong trình duyệt này. Cài tiện ích ví và chuyển sang mạng
-                Preprod Testnet để ký giao dịch thật.
-              </Text>
-            ) : (
-              <Stack gap={1.5}>
-                {installedWallets.map((w) => (
-                  <button
-                    key={w.id}
-                    type="button"
-                    className="sv-wallet-item"
-                    disabled={connecting}
-                    onClick={() => {
-                      void connect(w.id).then(() => closePanel(true));
-                    }}
-                  >
-                    <span>{w.name}</span>
-                    <Text type="supporting" color="secondary">
-                      v{w.version}
-                    </Text>
-                  </button>
-                ))}
-              </Stack>
-            )}
 
             {walletError ? (
-              <Stack gap={1}>
+              <div
+                ref={errorAlertRef}
+                tabIndex={-1}
+                role="alert"
+                className="sv-wallet-error"
+              >
                 <Text
                   type="supporting"
                   style={{ color: "var(--color-text-error)" }}
@@ -321,7 +316,81 @@ export function WalletMenu() {
                   size="sm"
                   onClick={clearWalletError}
                 />
+              </div>
+            ) : null}
+          </Stack>
+        ) : (
+          <Stack gap={2}>
+            <Text type="label">Chọn ví Cardano Preprod</Text>
+            {installedWallets.length === 0 ? (
+              <Stack gap={1.5}>
+                <Text type="supporting" color="secondary">
+                  Không phát hiện tiện ích ví CIP-30 (Eternl, Lace, Nami, Flint)
+                  trong trình duyệt này. Cài tiện ích ví và chuyển sang mạng
+                  Preprod Testnet để ký giao dịch thật.
+                </Text>
+                <Text type="supporting" color="secondary">
+                  Chưa có tADA thử nghiệm? Nhận miễn phí tại{" "}
+                  <a
+                    className="sv-link"
+                    href="https://docs.cardano.org/cardano-testnets/tools/faucet/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Cardano Preprod Faucet
+                  </a>
+                  .
+                </Text>
               </Stack>
+            ) : (
+              <Stack gap={1.5}>
+                {installedWallets.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    className="sv-wallet-item"
+                    disabled={connecting}
+                    onClick={() => {
+                      void connect(w.id).then((ok) => {
+                        if (ok) {
+                          closePanel(true);
+                        } else {
+                          requestAnimationFrame(() =>
+                            errorAlertRef.current?.focus(),
+                          );
+                        }
+                      });
+                    }}
+                  >
+                    <span>{w.name}</span>
+                    <Text type="supporting" color="secondary">
+                      v{w.version}
+                    </Text>
+                  </button>
+                ))}
+              </Stack>
+            )}
+
+            {walletError ? (
+              <div
+                ref={errorAlertRef}
+                tabIndex={-1}
+                role="alert"
+                className="sv-wallet-error"
+              >
+                <Text
+                  type="supporting"
+                  style={{ color: "var(--color-text-error)" }}
+                >
+                  {walletError}
+                </Text>
+                <Button
+                  label="Đóng thông báo lỗi"
+                  variant="ghost"
+                  size="sm"
+                  onClick={clearWalletError}
+                />
+              </div>
             ) : null}
           </Stack>
         )}

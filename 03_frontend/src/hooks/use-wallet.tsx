@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type { BrowserWallet, UTxO, Wallet } from "@meshsdk/core";
@@ -24,8 +25,9 @@ export interface WalletContextValue {
   collateral: UTxO | null;
   heldUnits: Set<string>;
   connecting: boolean;
+  refreshingWallet: boolean;
   walletError: string | null;
-  connect: (walletId: string) => Promise<void>;
+  connect: (walletId: string) => Promise<boolean>;
   disconnect: () => void;
   refreshWallet: () => Promise<void>;
   signTx: (unsignedTxHex: string) => Promise<string>;
@@ -33,6 +35,8 @@ export interface WalletContextValue {
 }
 
 const WalletContext = createContext<WalletContextValue | null>(null);
+
+const MIN_COLLATERAL_LOVELACE = 5_000_000n;
 
 function pickCollateral(utxos: UTxO[]): UTxO | null {
   const pureAda = utxos
@@ -45,11 +49,12 @@ function pickCollateral(utxos: UTxO[]): UTxO | null {
       return 0;
     });
 
-  // Prefer the smallest pure-ADA UTxO >= 5 ADA (standard Cardano collateral)
-  const preferred = pureAda.find(
-    (u) => BigInt(u.output.amount[0].quantity) >= 5_000_000n,
+  // Strictly require a pure-ADA UTxO >= 5 tADA so UI never reports tiny UTxOs as ready collateral
+  return (
+    pureAda.find(
+      (u) => BigInt(u.output.amount[0].quantity) >= MIN_COLLATERAL_LOVELACE,
+    ) ?? null
   );
-  return preferred ?? pureAda[pureAda.length - 1] ?? null;
 }
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
@@ -63,7 +68,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [utxos, setUtxos] = useState<UTxO[]>([]);
   const [collateral, setCollateral] = useState<UTxO | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [refreshingWallet, setRefreshingWallet] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
+  const connectionEpochRef = useRef(0);
+  const lastAutoSyncMsRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -83,42 +91,50 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const syncWalletSnapshot = useCallback(async (bw: BrowserWallet) => {
-    const [netId, changeAddr, fetchedUtxos, balanceStr] = await Promise.all([
-      bw.getNetworkId(),
-      bw.getChangeAddress(),
-      bw.getUtxos(),
-      bw.getLovelace(),
-    ]);
+  const syncWalletSnapshot = useCallback(
+    async (bw: BrowserWallet, expectedEpoch: number) => {
+      const [netId, changeAddr, fetchedUtxos, balanceStr] = await Promise.all([
+        bw.getNetworkId(),
+        bw.getChangeAddress(),
+        bw.getUtxos(),
+        bw.getLovelace(),
+      ]);
 
-    let walletCollateral: UTxO | null = null;
-    try {
-      const fromWallet = await bw.getCollateral();
-      if (fromWallet && fromWallet.length > 0) {
-        walletCollateral = fromWallet[0];
+      let walletCollateral: UTxO | null = null;
+      try {
+        const fromWallet = await bw.getCollateral();
+        if (fromWallet && fromWallet.length > 0) {
+          walletCollateral = fromWallet[0];
+        }
+      } catch {
+        walletCollateral = null;
       }
-    } catch {
-      walletCollateral = null;
-    }
 
-    let rewardAddr: string | null = null;
-    try {
-      const rewards = await bw.getRewardAddresses();
-      rewardAddr = rewards?.[0]?.toLowerCase() ?? null;
-    } catch {
-      rewardAddr = null;
-    }
+      let rewardAddr: string | null = null;
+      try {
+        const rewards = await bw.getRewardAddresses();
+        rewardAddr = rewards?.[0]?.toLowerCase() ?? null;
+      } catch {
+        rewardAddr = null;
+      }
 
-    setNetworkId(netId);
-    setAddress(changeAddr);
-    setWalletKey(rewardAddr || changeAddr.toLowerCase());
-    setUtxos(fetchedUtxos);
-    setLovelace(balanceStr || "0");
-    setCollateral(walletCollateral ?? pickCollateral(fetchedUtxos));
-  }, []);
+      // Discard stale snapshot if user disconnected or switched wallets mid-flight
+      if (connectionEpochRef.current !== expectedEpoch) return false;
+
+      setNetworkId(netId);
+      setAddress(changeAddr);
+      setWalletKey(rewardAddr || changeAddr.toLowerCase());
+      setUtxos(fetchedUtxos);
+      setLovelace(balanceStr || "0");
+      setCollateral(walletCollateral ?? pickCollateral(fetchedUtxos));
+      return true;
+    },
+    [],
+  );
 
   const connect = useCallback(
-    async (walletId: string) => {
+    async (walletId: string): Promise<boolean> => {
+      const epoch = ++connectionEpochRef.current;
       setConnecting(true);
       setWalletError(null);
       try {
@@ -129,7 +145,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           (w) => w.id === walletId || w.name.toLowerCase() === walletId.toLowerCase(),
         );
         const bw = await MeshBrowserWallet.enable(target?.id ?? walletId);
-        await syncWalletSnapshot(bw);
+        const applied = await syncWalletSnapshot(bw, epoch);
+        if (!applied) return false;
         setBrowserWallet(bw);
         setWallet(
           target ?? {
@@ -139,21 +156,29 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             version: "",
           },
         );
+        lastAutoSyncMsRef.current = Date.now();
+        return true;
       } catch (err) {
+        if (connectionEpochRef.current !== epoch) return false;
         const msg = err instanceof Error ? err.message : String(err);
+        const lower = msg.toLowerCase();
         setWalletError(
-          msg.toLowerCase().includes("declined") || msg.toLowerCase().includes("reject")
-            ? "Bạn đã từ chối kết nối ví CIP-30."
+          lower.includes("declined") || lower.includes("reject")
+            ? "Bạn đã từ chối kết nối ví CIP-30. Hãy thử kết nối lại và bấm chấp nhận trên ví."
             : `Không thể kết nối ví: ${msg}`,
         );
+        return false;
       } finally {
-        setConnecting(false);
+        if (connectionEpochRef.current === epoch) {
+          setConnecting(false);
+        }
       }
     },
     [syncWalletSnapshot],
   );
 
   const disconnect = useCallback(() => {
+    connectionEpochRef.current += 1;
     setBrowserWallet(null);
     setWallet(null);
     setAddress(null);
@@ -162,17 +187,51 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setLovelace("0");
     setUtxos([]);
     setCollateral(null);
+    setRefreshingWallet(false);
     setWalletError(null);
   }, []);
 
   const refreshWallet = useCallback(async () => {
     if (!browserWallet) return;
+    const epoch = connectionEpochRef.current;
+    setRefreshingWallet(true);
     try {
-      await syncWalletSnapshot(browserWallet);
+      const applied = await syncWalletSnapshot(browserWallet, epoch);
+      if (applied) {
+        setWalletError(null);
+        lastAutoSyncMsRef.current = Date.now();
+      }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setWalletError(`Không thể làm mới số dư ví: ${msg}`);
+      if (connectionEpochRef.current === epoch) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setWalletError(`Không thể làm mới số dư ví: ${msg}`);
+      }
+    } finally {
+      if (connectionEpochRef.current === epoch) {
+        setRefreshingWallet(false);
+      }
     }
+  }, [browserWallet, syncWalletSnapshot]);
+
+  // Re-sync wallet snapshot when returning to the tab so network/account/NFT changes reflect automatically
+  useEffect(() => {
+    if (!browserWallet) return;
+    const handleResume = () => {
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - lastAutoSyncMsRef.current < 3_000) return;
+      lastAutoSyncMsRef.current = Date.now();
+      void syncWalletSnapshot(browserWallet, connectionEpochRef.current).catch(
+        () => {
+          // Silent background sync; explicit Refresh surfaces any error
+        },
+      );
+    };
+    window.addEventListener("focus", handleResume);
+    document.addEventListener("visibilitychange", handleResume);
+    return () => {
+      window.removeEventListener("focus", handleResume);
+      document.removeEventListener("visibilitychange", handleResume);
+    };
   }, [browserWallet, syncWalletSnapshot]);
 
   const signTx = useCallback(
@@ -219,6 +278,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       collateral,
       heldUnits,
       connecting,
+      refreshingWallet,
       walletError,
       connect,
       disconnect,
@@ -238,6 +298,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       collateral,
       heldUnits,
       connecting,
+      refreshingWallet,
       walletError,
       connect,
       disconnect,

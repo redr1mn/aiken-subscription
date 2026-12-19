@@ -20,7 +20,8 @@ import type { ChainStateResponse, FriendlyErrorPayload } from "@/lib/types";
 type ActiveView = "subscriber" | "provider";
 
 export default function HomePage() {
-  const { address, wrongNetwork } = useWallet();
+  const { address, wrongNetwork, collateral, refreshWallet, refreshingWallet } =
+    useWallet();
 
   const [view, setView] = useState<ActiveView>("subscriber");
   const lastAutoRoutedAddressRef = useRef<string | null>(null);
@@ -86,6 +87,13 @@ export default function HomePage() {
     }
   }, [address, chain?.deployment.providerAddress]);
 
+  const handleRefreshAll = useCallback(async () => {
+    await Promise.all([
+      fetchChainState(true),
+      address ? refreshWallet() : Promise.resolve(),
+    ]);
+  }, [address, fetchChainState, refreshWallet]);
+
   // 1-second tick for live countdowns & automatic due-status reclassification
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -121,9 +129,9 @@ export default function HomePage() {
               label="Làm mới"
               variant="ghost"
               size="md"
-              isLoading={refreshing}
+              isLoading={refreshing || refreshingWallet}
               icon={<RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />}
-              onClick={() => void fetchChainState(true)}
+              onClick={() => void handleRefreshAll()}
             />
             <WalletMenu />
           </div>
@@ -170,12 +178,29 @@ export default function HomePage() {
             description="Giao thức chỉ hoạt động trên Cardano Preprod Testnet. Mọi thao tác ký giao dịch đã bị khóa cho đến khi bạn chuyển ví sang mạng Preprod."
             collapsible={false}
           />
+        ) : address && !collateral ? (
+          <Banner
+            status="warning"
+            role="status"
+            title="Ví chưa có Collateral hợp lệ (>= 5 tADA)"
+            description="Giao dịch Plutus V3 cần một UTxO thuần ADA tối thiểu 5 tADA làm thế chấp (không bị trừ nếu giao dịch thành công). Mở cài đặt ví để bật Collateral hoặc nạp thêm tối thiểu 5 tADA rồi bấm Làm mới ví."
+            endContent={
+              <Button
+                label="Làm mới ví"
+                variant="secondary"
+                size="sm"
+                isLoading={refreshingWallet}
+                onClick={() => void refreshWallet()}
+              />
+            }
+            collapsible={false}
+          />
         ) : null}
 
         {chain && chain.mode === "demo" && chain.configMessage ? (
           <Banner
             status="info"
-            title="Chế độ xem trước trước khi deploy Preprod"
+            title="Chế độ xem trước (chưa kết nối Preprod trực tiếp)"
             description={chain.configMessage}
             collapsible={false}
           />

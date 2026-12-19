@@ -430,6 +430,21 @@
     border-color: var(--sv-border-strong);
   }
 
+  .sv-wallet-error {
+    border: 1px solid var(--color-error);
+    background: color-mix(in srgb, var(--color-error) 6%, var(--sv-surface));
+    border-radius: 8px;
+    padding: 0.5rem 0.625rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .sv-wallet-error:focus {
+    outline: 2px solid var(--color-error);
+    outline-offset: 2px;
+  }
+
   /* Two-column subscriber layout (fixed: cards left 1fr, subscribe right 400px) */
   .sv-subscriber-grid {
     display: grid;
