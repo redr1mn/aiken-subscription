@@ -13,7 +13,9 @@ import { useWallet } from "@/hooks/use-wallet";
 import {
   evaluateVaultStatusAt,
   formatAda,
+  formatAdaCeil,
   formatCountdown,
+  formatCycleDuration,
   getStatusLabel,
   getTierLabel,
   shortenAddress,
@@ -97,6 +99,22 @@ export function ProviderDashboard({
   const canCollect =
     isLive && isProviderWallet && !wrongNetwork && Boolean(collateral);
 
+  const collectBlockReason = !isLive
+    ? "Chế độ xem trước — chưa kết nối mạng Preprod trực tiếp nên không thể ký thu phí."
+    : !isProviderWallet
+      ? "Chế độ chỉ đọc — kết nối đúng ví Provider để chọn gói và ký thu phí."
+      : wrongNetwork
+        ? "Ví đang sai mạng — chuyển ví CIP-30 sang Cardano Preprod Testnet."
+        : !collateral
+          ? "Ví Provider chưa có Collateral hợp lệ (>= 5 tADA). Thiết lập Collateral rồi bấm Làm mới ví."
+          : null;
+
+  useEffect(() => {
+    if (!canCollect && selectedKeys.size > 0) {
+      setSelectedKeys(new Set());
+    }
+  }, [canCollect, selectedKeys.size]);
+
   const enriched = useMemo(() => {
     return chain.vaults.map((vault) => {
       const live = evaluateVaultStatusAt(vault, nowMs);
@@ -175,6 +193,7 @@ export function ProviderDashboard({
     eligibleVisibleKeys.every((k) => selectedKeys.has(k));
 
   function toggleRow(key: string) {
+    if (!canCollect) return;
     setSelectedKeys((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -184,6 +203,7 @@ export function ProviderDashboard({
   }
 
   function toggleAllVisible() {
+    if (!canCollect) return;
     setSelectedKeys((prev) => {
       const next = new Set(prev);
       if (allEligibleVisibleSelected) {
@@ -334,7 +354,7 @@ export function ProviderDashboard({
           <span className="sv-kpi-label">Tổng số Vault</span>
           <span className="sv-kpi-value">{counts.all}</span>
           <span className="sv-kpi-note">
-            Oracle kế tiếp: #{chain.oracle.nextIndex}
+            Mã hội viên kế tiếp: #{chain.oracle.nextIndex}
           </span>
         </div>
         <div className="sv-kpi-cell">
@@ -362,28 +382,63 @@ export function ProviderDashboard({
 
       {/* Batch Collect Action Bar */}
       <section className="sv-batch-bar" aria-label="Thao tác thu gộp Batch Collect">
-        <Stack gap={0.5}>
-          <Text type="label" hasTabularNumbers>
-            Đã chọn {selectedVaults.length} gói đủ điều kiện — Tổng thu dự kiến:{" "}
-            {formatAda(selectedTotalLovelace)} tADA
-          </Text>
-          <Text type="supporting" color="secondary">
-            Withdraw-Zero chạy logic kiểm tra tập trung 1 lần trong O(N), tự sắp
-            xếp đồng bộ đầu vào và đầu ra theo thứ tự chính tắc Cardano.
-          </Text>
-        </Stack>
-        <Button
-          label={
-            selectedVaults.length > 0
-              ? `Thu gộp Batch Collect (${selectedVaults.length})`
-              : "Chọn gói để Batch Collect"
-          }
-          variant="primary"
-          size="md"
-          icon={<Layers size={15} strokeWidth={1.75} aria-hidden="true" />}
-          isDisabled={!canCollect || selectedVaults.length === 0}
-          onClick={() => void handleBatchCollect()}
-        />
+        <div className="sv-batch-bar-top">
+          <Stack gap={0.5}>
+            <Text type="label" hasTabularNumbers>
+              {canCollect
+                ? `Đã chọn ${selectedVaults.length} gói đủ điều kiện — Tổng thu dự kiến: ${formatAda(selectedTotalLovelace)} tADA`
+                : `Có ${counts.due_collectible} gói đến hạn đủ điều kiện — Tổng có thể thu: ${formatAda(counts.collectibleTotalLovelace)} tADA`}
+            </Text>
+            <Text type="supporting" color="secondary">
+              Thu nhiều gói trong 1 giao dịch để giảm phí mạng. Giao dịch chỉ
+              thành công khi tất cả gói đã chọn đều đến hạn và còn đủ số dư (đã
+              tính min-UTxO).
+            </Text>
+          </Stack>
+          <Button
+            label={
+              selectedVaults.length > 0
+                ? `Thu gộp Batch Collect (${selectedVaults.length})`
+                : "Chọn gói để Batch Collect"
+            }
+            variant="primary"
+            size="md"
+            icon={<Layers size={15} strokeWidth={1.75} aria-hidden="true" />}
+            isDisabled={!canCollect || selectedVaults.length === 0}
+            onClick={() => void handleBatchCollect()}
+          />
+        </div>
+
+        {collectBlockReason ? (
+          <p className="sv-batch-reason">{collectBlockReason}</p>
+        ) : null}
+
+        <details className="sv-tech-details sv-provider-details">
+          <summary>Quy tắc thu phí & Chi tiết kỹ thuật</summary>
+          <div className="sv-tech-details-body">
+            <p>
+              <strong>Chu kỳ:</strong>{" "}
+              {formatCycleDuration(chain.deployment.cycleDurationMs)} ·{" "}
+              <strong>Phí theo hạng:</strong> Bronze (kỳ 1–2:{" "}
+              {formatAda(chain.deployment.baseFeeLovelace)} tADA, 0%), Silver (kỳ
+              3–5: {formatAda((BigInt(chain.deployment.baseFeeLovelace) * 90n) / 100n)}{" "}
+              tADA, -10%), Gold (kỳ 6+:{" "}
+              {formatAda((BigInt(chain.deployment.baseFeeLovelace) * 80n) / 100n)}{" "}
+              tADA, -20%).
+            </p>
+            <p>
+              <strong>Thu trễ:</strong> Chỉ thu đúng 1 chu kỳ tại thời điểm xác
+              nhận, không truy thu các kỳ bị lỡ; hạn kế tiếp đặt lại bằng thời
+              điểm thu thực tế cộng{" "}
+              {formatCycleDuration(chain.deployment.cycleDurationMs)}.
+            </p>
+            <p>
+              <strong>Batch Collect kỹ thuật:</strong> Dùng cơ chế Withdraw-Zero
+              kiểm tra tập trung 1 lần trong O(N), tự sắp xếp đồng bộ đầu vào và
+              đầu ra theo thứ tự chính tắc Cardano.
+            </p>
+          </div>
+        </details>
       </section>
 
       {/* Filter Tabs + Responsive Table */}
@@ -451,8 +506,8 @@ export function ProviderDashboard({
                       type="checkbox"
                       className="sv-checkbox"
                       aria-label="Chọn tất cả gói đủ điều kiện đang hiển thị"
-                      checked={allEligibleVisibleSelected}
-                      disabled={eligibleVisibleKeys.length === 0}
+                      checked={canCollect && allEligibleVisibleSelected}
+                      disabled={!canCollect || eligibleVisibleKeys.length === 0}
                       onChange={toggleAllVisible}
                     />
                   </th>
@@ -484,8 +539,8 @@ export function ProviderDashboard({
                           type="checkbox"
                           className="sv-checkbox"
                           aria-label={`Chọn Member #${vault.state.memberIndex} cho Batch Collect`}
-                          checked={isSelected}
-                          disabled={!isEligible || isLocked}
+                          checked={canCollect && isSelected}
+                          disabled={!canCollect || !isEligible || isLocked}
                           onChange={() => toggleRow(vault.utxoKey)}
                         />
                       </td>
@@ -542,7 +597,7 @@ export function ProviderDashboard({
                               color: "var(--color-text-secondary)",
                             }}
                           >
-                            min-UTxO: {formatAda(vault.classification.minUtxoLovelace)}
+                            min-UTxO: {formatAdaCeil(vault.classification.minUtxoLovelace)}
                           </span>
                         </Stack>
                       </td>
@@ -560,7 +615,7 @@ export function ProviderDashboard({
                               }}
                             >
                               Thiếu{" "}
-                              {formatAda(vault.classification.shortfallLovelace)}{" "}
+                              {formatAdaCeil(vault.classification.shortfallLovelace)}{" "}
                               tADA
                             </span>
                           ) : (

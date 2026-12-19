@@ -919,14 +919,30 @@
   /* Batch Collect floating action strip inside dashboard */
   .sv-batch-bar {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 0.625rem;
     padding: 0.875rem 1rem;
     background: var(--sv-surface);
     border: 1px solid var(--sv-border-strong);
     border-radius: var(--sv-radius-lg);
+  }
+
+  .sv-batch-bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .sv-batch-reason {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--sv-ink-muted);
+  }
+
+  .sv-provider-details {
+    padding-top: 0.5rem;
   }
 
   .sv-field-hint {

@@ -37,7 +37,7 @@ export function loadProtocolEnv(): ResolvedProtocolEnv {
       configured: false,
       configPath,
       reason:
-        "Chưa có file deployment.preprod.json (Chặng 4). Đang hiển thị dữ liệu minh họa được tính bằng công thức min-UTxO thật để bạn kiểm thử UX.",
+        "Chưa cấu hình file deployment.preprod.json. Đang hiển thị dữ liệu xem trước với công thức tính min-UTxO thật để bạn dùng thử luồng thao tác.",
     };
   }
 

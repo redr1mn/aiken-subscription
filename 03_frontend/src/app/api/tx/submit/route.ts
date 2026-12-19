@@ -16,7 +16,8 @@ export async function POST(request: Request) {
         error: {
           title: "Chưa cấu hình Preprod trực tiếp",
           message: env.reason,
-          recovery: "Hoàn tất deploy Preprod ở Chặng 4 trước khi gửi giao dịch thật.",
+          recovery:
+            "Cấu hình deployment.preprod.json và BLOCKFROST_PROJECT_ID trước khi gửi giao dịch thật trên Preprod.",
           raw: env.reason,
         },
       },
