@@ -1,6 +1,84 @@
-import type { MembershipTier, SerializedVaultRecord, VaultStatus } from "./types";
+import type {
+  MembershipTier,
+  SerializedVaultRecord,
+  TxActionType,
+  TxAmountSign,
+  VaultStatus,
+} from "./types";
 
 const LOVELACE_PER_ADA = 1_000_000n;
+const CENT_LOVELACE = 10_000n;
+
+function formatCents(cents: bigint): string {
+  const negative = cents < 0n;
+  const abs = negative ? -cents : cents;
+  const whole = abs / 100n;
+  const rem = abs % 100n;
+  return `${negative ? "-" : ""}${whole.toLocaleString("en-US")}.${rem
+    .toString()
+    .padStart(2, "0")}`;
+}
+
+export function formatAdaCeil(
+  lovelaceInput: string | bigint,
+  decimals = 2,
+): string {
+  const value =
+    typeof lovelaceInput === "bigint" ? lovelaceInput : BigInt(lovelaceInput || "0");
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+
+  if (decimals <= 0) {
+    const wholeCeil = (abs + LOVELACE_PER_ADA - 1n) / LOVELACE_PER_ADA;
+    return `${negative ? "-" : ""}${wholeCeil.toLocaleString("en-US")}`;
+  }
+
+  const clampedDecimals = Math.min(6, decimals);
+  const scale = 10n ** BigInt(clampedDecimals);
+  const step = LOVELACE_PER_ADA / scale;
+  const units = (abs + step - 1n) / step;
+  const whole = units / scale;
+  const frac = units % scale;
+  return `${negative ? "-" : ""}${whole.toLocaleString("en-US")}.${frac
+    .toString()
+    .padStart(clampedDecimals, "0")}`;
+}
+
+export interface VaultDisplayAmounts {
+  totalFormatted: string;
+  minUtxoFormatted: string;
+  availableFormatted: string;
+}
+
+/**
+ * Derive total, min-UTxO, and available ADA display strings from the same
+ * lovelace source using identical 2-decimal floor truncation so displayed
+ * values always satisfy: total - minUtxo === available (no 0.01 drift).
+ */
+export function computeVaultDisplayAmounts(
+  totalLovelace: string | bigint,
+  minUtxoLovelace: string | bigint,
+): VaultDisplayAmounts {
+  const rawTotal =
+    typeof totalLovelace === "bigint" ? totalLovelace : BigInt(totalLovelace || "0");
+  const rawMinUtxo =
+    typeof minUtxoLovelace === "bigint"
+      ? minUtxoLovelace
+      : BigInt(minUtxoLovelace || "0");
+  const total = rawTotal > 0n ? rawTotal : 0n;
+  const minUtxo = rawMinUtxo > 0n ? rawMinUtxo : 0n;
+
+  const totalCents = total / CENT_LOVELACE;
+  const minUtxoCents = minUtxo / CENT_LOVELACE;
+  const availableCents =
+    total > minUtxo && totalCents > minUtxoCents ? totalCents - minUtxoCents : 0n;
+
+  return {
+    totalFormatted: formatCents(totalCents),
+    minUtxoFormatted: formatCents(minUtxoCents),
+    availableFormatted: formatCents(availableCents),
+  };
+}
 
 export function makeUtxoKey(txHash: string, outputIndex: number): string {
   return `${txHash.toLowerCase()}#${outputIndex}`;
@@ -97,7 +175,7 @@ export function getTierProgress(paidCycles: number): TierProgressInfo {
       cyclesToNextTier: 0,
       progressPercent: 100,
       targetCycles: 6,
-      hint: "Đã đạt hạng cao nhất (-20% mỗi chu kỳ).",
+      hint: "Đã đạt hạng cao nhất (-20% mỗi chu kỳ)",
     };
   }
   if (paidCycles >= 3) {
@@ -108,7 +186,7 @@ export function getTierProgress(paidCycles: number): TierProgressInfo {
       cyclesToNextTier: remaining,
       progressPercent: Math.round(((paidCycles - 2) / 4) * 100),
       targetCycles: 6,
-      hint: `Còn ${remaining} chu kỳ nữa để lên Gold (-20%).`,
+      hint: `Còn ${remaining} chu kỳ để lên Gold (-20%)`,
     };
   }
   const remaining = 3 - paidCycles;
@@ -118,7 +196,7 @@ export function getTierProgress(paidCycles: number): TierProgressInfo {
     cyclesToNextTier: remaining,
     progressPercent: Math.round((paidCycles / 3) * 100),
     targetCycles: 3,
-    hint: `Còn ${remaining} chu kỳ nữa để lên Silver (-10%).`,
+    hint: `Còn ${remaining} chu kỳ để lên Silver (-10%)`,
   };
 }
 
@@ -167,4 +245,42 @@ export function estimateSubscribeMinUtxoLovelace(memberIndex: number): bigint {
   // Matches Babbage formula in 02_offchain/src/minUtxo.ts (~1.83 ADA + tiny index variance)
   const indexBonus = memberIndex >= 100 ? 10_000n : 0n;
   return 1_835_000n + indexBonus;
+}
+
+export function getTxActionLabel(
+  kind: TxActionType,
+  isThirdParty?: boolean,
+): string {
+  switch (kind) {
+    case "subscribe":
+      return "Đăng ký";
+    case "topup":
+      return isThirdParty ? "Nạp hộ" : "Nạp thêm";
+    case "cancel":
+      return "Hủy gói";
+    case "single_charge":
+      return "Thu phí";
+    case "batch_charge":
+      return "Batch Collect";
+  }
+}
+
+export function formatTxAmountDelta(
+  amountLovelace?: string,
+  amountSign?: TxAmountSign,
+): string | null {
+  if (!amountLovelace) return null;
+  const formatted = formatAda(amountLovelace);
+  switch (amountSign) {
+    case "+":
+      return `+${formatted} tADA`;
+    case "-":
+      return `-${formatted} tADA`;
+    case "refund":
+      return `Hoàn ${formatted} tADA`;
+    case "collect":
+      return `Thu ${formatted} tADA`;
+    default:
+      return `${formatted} tADA`;
+  }
 }

@@ -4,6 +4,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -11,6 +12,7 @@ import React, {
 import type {
   FriendlyErrorPayload,
   TxActionType,
+  TxAmountSign,
   TxBuildRequest,
   TxBuildResponse,
   TxStatusResponse,
@@ -19,12 +21,41 @@ import type {
 
 const POLL_INTERVAL_MS = 4_000;
 const MAX_POLL_ATTEMPTS = 24; // ~96 seconds before safe unlock + manual refresh suggestion
+const TX_HISTORY_STORAGE_KEY = "sv.txHistory.v1";
+const MAX_HISTORY_ITEMS = 100;
+
+function isInFlightPhase(phase: TxTrackerItem["phase"]): boolean {
+  return (
+    phase === "building" ||
+    phase === "signing" ||
+    phase === "submitting" ||
+    phase === "confirming"
+  );
+}
+
+function isValidStoredItem(value: unknown): value is TxTrackerItem {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.id === "string" &&
+    typeof item.kind === "string" &&
+    typeof item.label === "string" &&
+    typeof item.phase === "string" &&
+    typeof item.startedAtMs === "number" &&
+    typeof item.updatedAtMs === "number"
+  );
+}
 
 export interface RunTxOptions {
   kind: TxActionType;
   label: string;
   lockVaultKeys?: string[];
   lockOracle?: boolean;
+  isThirdParty?: boolean;
+  memberIndex?: number;
+  memberDisplay?: string;
+  amountLovelace?: string;
+  amountSign?: TxAmountSign;
   buildPayload: TxBuildRequest;
   signTx: (unsignedTxHex: string) => Promise<string>;
   onConfirmed?: () => Promise<void> | void;
@@ -36,8 +67,7 @@ export interface TxTrackerContextValue {
   oracleLocked: boolean;
   announcement: string;
   runTransaction: (options: RunTxOptions) => Promise<boolean>;
-  dismissItem: (id: string) => void;
-  clearCompleted: () => void;
+  clearHistory: () => void;
 }
 
 const TxTrackerContext = createContext<TxTrackerContextValue | null>(null);
@@ -91,6 +121,7 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
   const [announcement, setAnnouncement] = useState("");
   const activeVaultLocksRef = useRef<Set<string>>(new Set());
   const activeOracleLockRef = useRef(false);
+  const hasHydratedRef = useRef(false);
   const [lockVersion, setLockVersion] = useState(0);
 
   const updateItem = useCallback(
@@ -103,6 +134,105 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
+
+  // Hydration-safe load from localStorage and reconcile any previously in-flight items
+  useEffect(() => {
+    let cancelled = false;
+    const toRecheck: Array<{ id: string; txHash: string }> = [];
+
+    try {
+      const raw = window.localStorage.getItem(TX_HISTORY_STORAGE_KEY);
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const sanitized: TxTrackerItem[] = [];
+          for (const entry of parsed.slice(0, MAX_HISTORY_ITEMS)) {
+            if (!isValidStoredItem(entry)) continue;
+            const normalized: TxTrackerItem = {
+              ...entry,
+              lockVaultKeys: Array.isArray(entry.lockVaultKeys)
+                ? entry.lockVaultKeys
+                : [],
+              lockOracle: Boolean(entry.lockOracle),
+            };
+            if (isInFlightPhase(normalized.phase)) {
+              if (
+                (normalized.phase === "confirming" ||
+                  normalized.phase === "submitting") &&
+                normalized.txHash
+              ) {
+                sanitized.push({
+                  ...normalized,
+                  phase: "timeout",
+                  detail:
+                    "Trang đã tải lại trong lúc chờ xác nhận — đang kiểm tra lại trạng thái trên Preprod.",
+                });
+                toRecheck.push({ id: normalized.id, txHash: normalized.txHash });
+              } else {
+                sanitized.push({
+                  ...normalized,
+                  phase: "error",
+                  detail: "Phiên trước đã tải lại trước khi gửi giao dịch.",
+                });
+              }
+            } else {
+              sanitized.push(normalized);
+            }
+          }
+          if (!cancelled) {
+            setItems(sanitized);
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupted localStorage entries or restricted storage contexts
+    } finally {
+      hasHydratedRef.current = true;
+    }
+
+    // One-shot silent status check for transactions that had a txHash across reload
+    for (const { id, txHash } of toRecheck) {
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/tx/status?txHash=${encodeURIComponent(txHash)}`,
+            { cache: "no-store" },
+          );
+          if (!res.ok || cancelled) return;
+          const status = (await res.json()) as TxStatusResponse;
+          if (status.confirmed && !cancelled) {
+            updateItem(id, {
+              phase: "confirmed",
+              txHash,
+              detail: "Đã xác nhận trên Preprod.",
+            });
+          }
+        } catch {
+          // Leave as timeout so user can inspect on Cardanoscan
+        }
+      })();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [updateItem]);
+
+  useEffect(() => {
+    if (!hasHydratedRef.current) return;
+    try {
+      if (items.length === 0) {
+        window.localStorage.removeItem(TX_HISTORY_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(
+          TX_HISTORY_STORAGE_KEY,
+          JSON.stringify(items.slice(0, MAX_HISTORY_ITEMS)),
+        );
+      }
+    } catch {
+      // Ignore quota or storage-blocked errors
+    }
+  }, [items]);
 
   const acquireLocks = useCallback((vaultKeys: string[], lockOracle: boolean) => {
     const normalized = vaultKeys.map((k) => k.toLowerCase());
@@ -150,12 +280,20 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
         lockVaultKeys: vaultKeys,
         lockOracle,
         detail: "Đang dựng giao dịch từ UTxO mới nhất trên Preprod...",
+        isThirdParty: options.isThirdParty,
+        memberIndex: options.memberIndex,
+        memberDisplay: options.memberDisplay,
+        amountLovelace: options.amountLovelace,
+        amountSign: options.amountSign,
       };
-      setItems((prev) => [newItem, ...prev.slice(0, 5)]);
+      setItems((prev) => [newItem, ...prev.slice(0, MAX_HISTORY_ITEMS - 1)]);
       setAnnouncement(`${options.label}: đang dựng giao dịch.`);
+
+      let currentStepIndex = 0;
 
       try {
         // 1. Build unsigned tx on server (re-fetches live UTxOs)
+        currentStepIndex = 0;
         const buildRes = await fetch("/api/tx/build", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -171,6 +309,7 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
             normalizeClientError("Không thể dựng giao dịch.");
           updateItem(id, {
             phase: "error",
+            failedStepIndex: currentStepIndex,
             detail: errPayload.title,
             error: errPayload,
           });
@@ -180,6 +319,7 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
         }
 
         // 2. Request CIP-30 wallet signature
+        currentStepIndex = 1;
         updateItem(id, {
           phase: "signing",
           detail: "Đang chờ bạn xác nhận ký trên ví CIP-30...",
@@ -188,6 +328,7 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
         const signedTxHex = await options.signTx(buildJson.txHex);
 
         // 3. Submit signed tx to Preprod via server proxy
+        currentStepIndex = 2;
         updateItem(id, {
           phase: "submitting",
           detail: "Đang gửi giao dịch đã ký lên mạng Preprod...",
@@ -207,6 +348,7 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
             normalizeClientError("Gửi giao dịch lên mạng Preprod thất bại.");
           updateItem(id, {
             phase: "error",
+            failedStepIndex: currentStepIndex,
             detail: errPayload.title,
             error: errPayload,
           });
@@ -278,6 +420,7 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
         const errPayload = normalizeClientError(err);
         updateItem(id, {
           phase: "error",
+          failedStepIndex: currentStepIndex,
           detail: errPayload.title,
           error: errPayload,
         });
@@ -289,20 +432,9 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
     [acquireLocks, releaseLocks, updateItem],
   );
 
-  const dismissItem = useCallback((id: string) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
-  }, []);
-
-  const clearCompleted = useCallback(() => {
-    setItems((prev) =>
-      prev.filter(
-        (item) =>
-          item.phase === "building" ||
-          item.phase === "signing" ||
-          item.phase === "submitting" ||
-          item.phase === "confirming",
-      ),
-    );
+  const clearHistory = useCallback(() => {
+    setItems((prev) => prev.filter((item) => isInFlightPhase(item.phase)));
+    setAnnouncement("Đã xóa lịch sử giao dịch cục bộ trên trình duyệt.");
   }, []);
 
   const lockedVaultKeys = useMemo(() => {
@@ -322,18 +454,9 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
       oracleLocked,
       announcement,
       runTransaction,
-      dismissItem,
-      clearCompleted,
+      clearHistory,
     }),
-    [
-      items,
-      lockedVaultKeys,
-      oracleLocked,
-      announcement,
-      runTransaction,
-      dismissItem,
-      clearCompleted,
-    ],
+    [items, lockedVaultKeys, oracleLocked, announcement, runTransaction, clearHistory],
   );
 
   return (

@@ -9,6 +9,8 @@ export type TxActionType =
   | "batch_charge"
   | "cancel";
 
+export type TxAmountSign = "+" | "-" | "refund" | "collect" | "neutral";
+
 export interface SerializedUtxoRef {
   txHash: string;
   outputIndex: number;
@@ -153,6 +155,12 @@ export interface TxTrackerItem {
   txHash?: string;
   lockVaultKeys: string[];
   lockOracle: boolean;
+  failedStepIndex?: number;
   detail?: string;
   error?: FriendlyErrorPayload;
+  isThirdParty?: boolean;
+  memberIndex?: number;
+  memberDisplay?: string;
+  amountLovelace?: string;
+  amountSign?: TxAmountSign;
 }

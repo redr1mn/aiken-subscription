@@ -169,6 +169,10 @@ export function ProviderDashboard({
         vault.classification.nextFeeLovelace,
       )} tADA)`,
       lockVaultKeys: [vault.utxoKey],
+      memberIndex: vault.state.memberIndex,
+      memberDisplay: `Member #${vault.state.memberIndex}`,
+      amountLovelace: vault.classification.nextFeeLovelace,
+      amountSign: "collect",
       buildPayload: {
         action: "single_charge",
         utxoKey: vault.utxoKey,
@@ -201,6 +205,9 @@ export function ProviderDashboard({
       kind: "batch_charge",
       label: `Batch Collect ${selectedVaults.length} gói (${membersLabel})`,
       lockVaultKeys: keys,
+      memberDisplay: `Member ${membersLabel}`,
+      amountLovelace: selectedTotalLovelace.toString(),
+      amountSign: "collect",
       buildPayload: {
         action: "batch_charge",
         utxoKeys: keys,

@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
   transpilePackages: ["@aiken-subscription/offchain"],
   serverExternalPackages: ["@meshsdk/core", "@sidan-lab/sidan-csl-rs-nodejs"],
   webpack(config) {
