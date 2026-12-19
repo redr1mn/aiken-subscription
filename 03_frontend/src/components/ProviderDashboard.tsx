@@ -381,12 +381,22 @@ export function ProviderDashboard({
       </section>
 
       {/* Batch Collect Action Bar */}
-      <section className="sv-batch-bar" aria-label="Thao tác thu gộp Batch Collect">
+      <section
+        className="sv-batch-bar"
+        data-has-selection={
+          canCollect && selectedVaults.length > 0 ? "true" : undefined
+        }
+        aria-label="Thao tác thu gộp Batch Collect"
+      >
         <div className="sv-batch-bar-top">
           <Stack gap={0.5}>
             <Text type="label" hasTabularNumbers>
               {canCollect
-                ? `Đã chọn ${selectedVaults.length} gói đủ điều kiện — Tổng thu dự kiến: ${formatAda(selectedTotalLovelace)} tADA`
+                ? selectedVaults.length > 0
+                  ? `Đã chọn ${selectedVaults.length} gói (${selectedVaults
+                      .map((v) => `#${v.state.memberIndex}`)
+                      .join(", ")}) — Tổng thu dự kiến: ${formatAda(selectedTotalLovelace)} tADA`
+                  : `Đã chọn 0 gói đủ điều kiện — Tổng thu dự kiến: 0.00 tADA`
                 : `Có ${counts.due_collectible} gói đến hạn đủ điều kiện — Tổng có thể thu: ${formatAda(counts.collectibleTotalLovelace)} tADA`}
             </Text>
             <Text type="supporting" color="secondary">
@@ -395,18 +405,28 @@ export function ProviderDashboard({
               tính min-UTxO).
             </Text>
           </Stack>
-          <Button
-            label={
-              selectedVaults.length > 0
-                ? `Thu gộp Batch Collect (${selectedVaults.length})`
-                : "Chọn gói để Batch Collect"
-            }
-            variant="primary"
-            size="md"
-            icon={<Layers size={15} strokeWidth={1.75} aria-hidden="true" />}
-            isDisabled={!canCollect || selectedVaults.length === 0}
-            onClick={() => void handleBatchCollect()}
-          />
+          <div className="sv-batch-actions">
+            {canCollect && selectedVaults.length > 0 ? (
+              <Button
+                label="Bỏ chọn tất cả"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedKeys(new Set())}
+              />
+            ) : null}
+            <Button
+              label={
+                selectedVaults.length > 0
+                  ? `Thu gộp Batch Collect (${selectedVaults.length})`
+                  : "Chọn gói để Batch Collect"
+              }
+              variant="primary"
+              size="md"
+              icon={<Layers size={15} strokeWidth={1.75} aria-hidden="true" />}
+              isDisabled={!canCollect || selectedVaults.length === 0}
+              onClick={() => void handleBatchCollect()}
+            />
+          </div>
         </div>
 
         {collectBlockReason ? (
@@ -442,7 +462,23 @@ export function ProviderDashboard({
       </section>
 
       {/* Filter Tabs + Responsive Table */}
-      <section className="sv-table-surface">
+      <section className="sv-table-surface" aria-labelledby="provider-vault-list-heading">
+        <div className="sv-table-surface-head">
+          <h2 id="provider-vault-list-heading" className="sv-section-title">
+            Danh sách gói thuê bao
+          </h2>
+          {canCollect && eligibleVisibleKeys.length > 0 ? (
+            <label className="sv-mobile-select-all">
+              <input
+                type="checkbox"
+                className="sv-checkbox"
+                checked={allEligibleVisibleSelected}
+                onChange={toggleAllVisible}
+              />
+              <span>Chọn tất cả ({eligibleVisibleKeys.length})</span>
+            </label>
+          ) : null}
+        </div>
         <div className="sv-table-toolbar">
           <div
             ref={tablistRef}
@@ -495,31 +531,33 @@ export function ProviderDashboard({
               />
             </div>
           ) : (
-            <table className="sv-table">
+            <table className="sv-table" role="table">
               <caption id="vault-table-caption" className="sr-only">
                 Danh sách các Vault thuê bao và trạng thái thu phí
               </caption>
-              <thead>
-                <tr>
-                  <th style={{ width: "44px" }}>
-                    <input
-                      type="checkbox"
-                      className="sv-checkbox"
-                      aria-label="Chọn tất cả gói đủ điều kiện đang hiển thị"
-                      checked={canCollect && allEligibleVisibleSelected}
-                      disabled={!canCollect || eligibleVisibleKeys.length === 0}
-                      onChange={toggleAllVisible}
-                    />
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" style={{ width: "48px" }}>
+                    <label className="sv-checkbox-hit">
+                      <input
+                        type="checkbox"
+                        className="sv-checkbox"
+                        aria-label="Chọn tất cả gói đủ điều kiện đang hiển thị"
+                        checked={canCollect && allEligibleVisibleSelected}
+                        disabled={!canCollect || eligibleVisibleKeys.length === 0}
+                        onChange={toggleAllVisible}
+                      />
+                    </label>
                   </th>
-                  <th>Hội viên</th>
-                  <th>Hạng & Chu kỳ</th>
-                  <th>Trạng thái</th>
-                  <th className="num">Số dư / min-UTxO</th>
-                  <th className="num">Phí kỳ tới</th>
-                  <th className="num">Thao tác</th>
+                  <th role="columnheader">Hội viên</th>
+                  <th role="columnheader">Hạng & Chu kỳ</th>
+                  <th role="columnheader">Trạng thái</th>
+                  <th role="columnheader" className="num">Số dư / min-UTxO</th>
+                  <th role="columnheader" className="num">Phí kỳ tới</th>
+                  <th role="columnheader" className="num">Thao tác</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {filtered.map(({ vault, status, msUntilDue }) => {
                   const isLocked = lockedVaultKeys.has(
                     vault.utxoKey.toLowerCase(),
@@ -532,19 +570,22 @@ export function ProviderDashboard({
                   return (
                     <tr
                       key={vault.utxoKey}
+                      role="row"
                       data-selected={isSelected ? "true" : undefined}
                     >
-                      <td data-label="Chọn Batch">
-                        <input
-                          type="checkbox"
-                          className="sv-checkbox"
-                          aria-label={`Chọn Member #${vault.state.memberIndex} cho Batch Collect`}
-                          checked={canCollect && isSelected}
-                          disabled={!canCollect || !isEligible || isLocked}
-                          onChange={() => toggleRow(vault.utxoKey)}
-                        />
+                      <td role="cell" data-label="Chọn Batch">
+                        <label className="sv-checkbox-hit">
+                          <input
+                            type="checkbox"
+                            className="sv-checkbox"
+                            aria-label={`Chọn Member #${vault.state.memberIndex} cho Batch Collect`}
+                            checked={canCollect && isSelected}
+                            disabled={!canCollect || !isEligible || isLocked}
+                            onChange={() => toggleRow(vault.utxoKey)}
+                          />
+                        </label>
                       </td>
-                      <th>
+                      <th role="rowheader">
                         <Stack direction="horizontal" align="center" gap={1.5}>
                           <span className="tabular">
                             Member #{vault.state.memberIndex}
@@ -559,7 +600,7 @@ export function ProviderDashboard({
                           ) : null}
                         </Stack>
                       </th>
-                      <td data-label="Hạng & Chu kỳ">
+                      <td role="cell" data-label="Hạng & Chu kỳ">
                         <Stack gap={0.5}>
                           <Badge
                             variant={tierVariant(vault.tier)}
@@ -572,7 +613,7 @@ export function ProviderDashboard({
                           </Text>
                         </Stack>
                       </td>
-                      <td data-label="Trạng thái">
+                      <td role="cell" data-label="Trạng thái">
                         <Stack gap={0.5}>
                           <Badge
                             variant={statusVariant(status)}
@@ -585,7 +626,7 @@ export function ProviderDashboard({
                           </Text>
                         </Stack>
                       </td>
-                      <td className="num" data-label="Số dư / min-UTxO">
+                      <td role="cell" className="num" data-label="Số dư / min-UTxO">
                         <Stack gap={0.5} align="end">
                           <span className="tabular" style={{ fontWeight: 500 }}>
                             {formatAda(vault.balanceLovelace)} tADA
@@ -601,7 +642,7 @@ export function ProviderDashboard({
                           </span>
                         </Stack>
                       </td>
-                      <td className="num" data-label="Phí kỳ tới">
+                      <td role="cell" className="num" data-label="Phí kỳ tới">
                         <Stack gap={0.5} align="end">
                           <span className="tabular" style={{ fontWeight: 500 }}>
                             {formatAda(vault.classification.nextFeeLovelace)} tADA
@@ -631,7 +672,7 @@ export function ProviderDashboard({
                           )}
                         </Stack>
                       </td>
-                      <td className="num" data-label="Thao tác">
+                      <td role="cell" className="num" data-label="Thao tác">
                         <Button
                           label={
                             isLocked
@@ -641,6 +682,15 @@ export function ProviderDashboard({
                                 : status === "due_insufficient"
                                   ? "Thiếu số dư"
                                   : "Chưa đến hạn"
+                          }
+                          aria-label={
+                            isLocked
+                              ? `Member #${vault.state.memberIndex} đang khóa chờ xác nhận`
+                              : isEligible
+                                ? `Thu phí Member #${vault.state.memberIndex} (${formatAda(vault.classification.nextFeeLovelace)} tADA)`
+                                : status === "due_insufficient"
+                                  ? `Member #${vault.state.memberIndex} thiếu số dư`
+                                  : `Member #${vault.state.memberIndex} chưa đến hạn`
                           }
                           variant={isEligible ? "secondary" : "ghost"}
                           size="sm"

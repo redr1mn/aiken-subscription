@@ -130,6 +130,7 @@ export function SubscriberPortal({
   const [expandedTopUpKey, setExpandedTopUpKey] = useState<string | null>(null);
   const [topUpAmounts, setTopUpAmounts] = useState<Record<string, string>>({});
   const [topUpTouched, setTopUpTouched] = useState<Record<string, boolean>>({});
+  const subscribeInputRef = useRef<HTMLInputElement>(null);
   const topUpInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -355,6 +356,7 @@ export function SubscriberPortal({
 
           <Stack gap={1.5}>
             <TextInput
+              ref={subscribeInputRef}
               label="Số tADA nạp trước vào Vault"
               value={depositInput}
               onChange={setDepositInput}
@@ -414,7 +416,8 @@ export function SubscriberPortal({
               <span className="sv-ledger-label sv-inline-label">
                 <span>Trong đó min-UTxO giữ trong Vault</span>
                 <InfoTip
-                  size="xsm"
+                  size="sm"
+                  className="sv-infotip-btn"
                   label="Giải thích min-UTxO"
                   content="Khoản ADA tối thiểu bắt buộc để duy trì UTxO chứa Reference NFT (100) trên Cardano; con số này thay đổi nhẹ theo kích thước datum và sẽ được hoàn lại khi hủy gói."
                 />
@@ -549,16 +552,18 @@ export function SubscriberPortal({
       <div className="sv-section-header">
         <div>
           <h2 className="sv-section-title">Thẻ hội viên của tôi</h2>
-          <p className="sv-section-desc sv-inline-label">
-            <span>
-              Theo dõi số dư, hạng ưu đãi và thời gian đến hạn của các gói thuộc
-              ví đang kết nối.
+          <p className="sv-section-desc">
+            Theo dõi số dư, hạng ưu đãi và thời gian đến hạn của các gói thuộc
+            ví đang{" "}
+            <span className="sv-inline-tail">
+              kết nối.
+              <InfoTip
+                size="sm"
+                className="sv-infotip-btn"
+                label="Chi tiết kỹ thuật CIP-68"
+                content="Hệ thống đối chiếu User NFT (222) trong ví với Reference NFT (100) đang khóa trong Vault theo chuẩn CIP-68 để xác định chủ thẻ."
+              />
             </span>
-            <InfoTip
-              size="xsm"
-              label="Chi tiết kỹ thuật CIP-68"
-              content="Hệ thống đối chiếu User NFT (222) trong ví với Reference NFT (100) đang khóa trong Vault theo chuẩn CIP-68 để xác định chủ thẻ."
-            />
           </p>
         </div>
         {!isLive ? (
@@ -599,6 +604,22 @@ export function SubscriberPortal({
               address
                 ? "Đăng ký gói thuê bao mới để nhận thẻ hội viên và tích lũy ưu đãi theo chu kỳ."
                 : "Kết nối ví Preprod để tự động ghép cặp và quản lý các gói thuê bao của bạn."
+            }
+            actions={
+              <Button
+                label="Đi tới đăng ký gói"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  subscribeInputRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "center",
+                  });
+                  requestAnimationFrame(() =>
+                    subscribeInputRef.current?.focus({ preventScroll: true }),
+                  );
+                }}
+              />
             }
           />
         </Card>
@@ -657,9 +678,9 @@ export function SubscriberPortal({
                     gap={2}
                   >
                     <Stack direction="horizontal" align="center" gap={2} wrap="wrap">
-                      <Text type="large" hasTabularNumbers>
+                      <h3 className="sv-card-title tabular">
                         Member #{vault.state.memberIndex}
-                      </Text>
+                      </h3>
                       <Badge
                         variant={tierBadgeVariant(vault.tier)}
                         label={getTierLabel(vault.tier)}
@@ -716,7 +737,8 @@ export function SubscriberPortal({
                       <div className="sv-metric-sub sv-inline-label">
                         <span>min-UTxO: {vaultDisplay.minUtxoFormatted} tADA</span>
                         <InfoTip
-                          size="xsm"
+                          size="sm"
+                          className="sv-infotip-btn"
                           label="Giải thích min-UTxO"
                           content="Khoản ADA tối thiểu giữ trong Vault thay đổi nhẹ theo kích thước datum on-chain. Số này không bị trừ phí và được hoàn lại khi hủy gói."
                         />
@@ -985,7 +1007,8 @@ export function SubscriberPortal({
               <span className="sv-inline-tail">
                 thu phí.
                 <InfoTip
-                  size="xsm"
+                  size="sm"
+                  className="sv-infotip-btn"
                   label="Chi tiết kỹ thuật nạp hộ"
                   content="Giao dịch TopUp chỉ cộng thêm tADA vào UTxO Vault chứa Reference NFT (100) và giữ nguyên toàn bộ inline datum."
                 />
@@ -997,10 +1020,10 @@ export function SubscriberPortal({
             <div className="sv-lookup-field-id">
               <TextInput
                 label="Mã hội viên (ví dụ: 4)"
-                placeholder="Nhập số #N"
+                placeholder="Ví dụ: 4"
                 value={lookupInput}
                 onChange={(val) => {
-                  setLookupInput(val);
+                  setLookupInput(val.replace(/^#+/, ""));
                   setLookupSubmitHint(null);
                 }}
                 onBlur={() => setLookupTouched(true)}

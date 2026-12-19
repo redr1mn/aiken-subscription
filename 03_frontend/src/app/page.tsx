@@ -8,7 +8,6 @@ import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Stack } from "@astryxdesign/core/Stack";
-import { Text } from "@astryxdesign/core/Text";
 import { ProviderDashboard } from "@/components/ProviderDashboard";
 import { SubscriberPortal } from "@/components/SubscriberPortal";
 import { TxStatusTray } from "@/components/TxStatusTray";
@@ -25,6 +24,7 @@ export default function HomePage() {
 
   const [view, setView] = useState<ActiveView>("subscriber");
   const lastAutoRoutedAddressRef = useRef<string | null>(null);
+  const urlInitializedRef = useRef(false);
   const [chain, setChain] = useState<ChainStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -69,6 +69,27 @@ export default function HomePage() {
     void fetchChainState(false);
   }, [fetchChainState]);
 
+  // Restore initial view from URL (?view=provider) so reload preserves location
+  useEffect(() => {
+    if (urlInitializedRef.current) return;
+    urlInitializedRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("view") === "provider") {
+      setView("provider");
+    }
+  }, []);
+
+  const handleSelectView = useCallback((nextView: ActiveView) => {
+    setView(nextView);
+    const url = new URL(window.location.href);
+    if (nextView === "provider") {
+      url.searchParams.set("view", "provider");
+    } else {
+      url.searchParams.delete("view");
+    }
+    window.history.replaceState(null, "", url.toString());
+  }, []);
+
   // Auto-switch once to Provider Dashboard when connecting the Provider wallet
   useEffect(() => {
     if (!address) {
@@ -83,9 +104,9 @@ export default function HomePage() {
     lastAutoRoutedAddressRef.current = normalizedAddr;
 
     if (normalizedAddr === providerAddress.toLowerCase()) {
-      setView("provider");
+      handleSelectView("provider");
     }
-  }, [address, chain?.deployment.providerAddress]);
+  }, [address, chain?.deployment.providerAddress, handleSelectView]);
 
   const handleRefreshAll = useCallback(async () => {
     await Promise.all([
@@ -117,18 +138,34 @@ export default function HomePage() {
             />
             <h1 className="sv-brand-title">Aiken Subscription Vault</h1>
             <Badge
-              variant={chain?.mode === "live" ? "success" : "neutral"}
+              variant={
+                !chain
+                  ? "neutral"
+                  : chain.mode === "live"
+                    ? "success"
+                    : "neutral"
+              }
               label={
-                chain?.mode === "live" ? "Preprod Live" : "Preprod Demo"
+                !chain
+                  ? "Đang tải..."
+                  : chain.mode === "live"
+                    ? "Preprod Live"
+                    : "Preprod Demo"
               }
             />
           </div>
 
           <div className="sv-nav-actions">
+            {chain ? (
+              <span className="sv-updated-meta">
+                Cập nhật: {formatShortTimestamp(chain.fetchedAtMs)}
+              </span>
+            ) : null}
             <Button
               label="Làm mới"
               variant="ghost"
               size="md"
+              className="sv-refresh-btn"
               isLoading={refreshing || refreshingWallet}
               icon={<RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />}
               onClick={() => void handleRefreshAll()}
@@ -144,7 +181,7 @@ export default function HomePage() {
                 type="button"
                 className="sv-tab"
                 aria-current={view === "subscriber" ? "page" : undefined}
-                onClick={() => setView("subscriber")}
+                onClick={() => handleSelectView("subscriber")}
               >
                 <Users size={15} strokeWidth={1.75} aria-hidden="true" />
                 <span>Cổng Khách Hàng</span>
@@ -153,18 +190,12 @@ export default function HomePage() {
                 type="button"
                 className="sv-tab"
                 aria-current={view === "provider" ? "page" : undefined}
-                onClick={() => setView("provider")}
+                onClick={() => handleSelectView("provider")}
               >
                 <LayoutDashboard size={15} strokeWidth={1.75} aria-hidden="true" />
                 <span>Bảng Điều Khiển Provider</span>
               </button>
             </div>
-
-            {chain ? (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                Cập nhật: {formatShortTimestamp(chain.fetchedAtMs)}
-              </Text>
-            ) : null}
           </div>
         </nav>
       </header>

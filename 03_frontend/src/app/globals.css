@@ -41,6 +41,16 @@
     box-sizing: border-box;
   }
 
+  html {
+    scroll-padding-bottom: 1.5rem;
+  }
+
+  @media (min-width: 641px) and (min-height: 521px) {
+    html {
+      scroll-padding-top: 7.25rem;
+    }
+  }
+
   html,
   body {
     margin: 0;
@@ -49,6 +59,7 @@
     color: var(--sv-ink);
     font-family: var(--font-family-body);
     line-height: 1.5;
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -100,15 +111,35 @@
     border-bottom: 1px solid var(--sv-border);
   }
 
+  @media (max-width: 640px), (max-height: 520px) {
+    .sv-topbar {
+      position: static;
+    }
+  }
+
   .sv-topbar-inner {
     max-width: var(--sv-max-width);
     margin: 0 auto;
-    padding: 0.75rem 1.25rem;
+    padding: max(0.75rem, env(safe-area-inset-top, 0px))
+      max(1.25rem, env(safe-area-inset-right, 0px)) 0.75rem
+      max(1.25rem, env(safe-area-inset-left, 0px));
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.75rem 1rem;
     flex-wrap: wrap;
+  }
+
+  .sv-updated-meta {
+    font-size: 0.75rem;
+    color: var(--sv-ink-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .sv-refresh-btn {
+    min-inline-size: 6.5rem;
+    justify-content: center;
   }
 
   .sv-brand {
@@ -116,6 +147,7 @@
     align-items: center;
     gap: 0.625rem;
     min-width: 0;
+    flex-wrap: wrap;
   }
 
   .sv-brand-logo {
@@ -151,18 +183,20 @@
   .sv-subnav-inner {
     max-width: var(--sv-max-width);
     margin: 0 auto;
-    padding: 0 1.25rem;
+    padding: 0 max(1.25rem, env(safe-area-inset-right, 0px)) 0
+      max(1.25rem, env(safe-area-inset-left, 0px));
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 1rem;
-    overflow-x: auto;
   }
 
   .sv-tablist {
     display: flex;
     align-items: stretch;
     gap: 0.25rem;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    flex: 1 1 auto;
     overflow-x: auto;
     scrollbar-width: none;
     scroll-snap-type: inline proximity;
@@ -231,6 +265,7 @@
     font-size: 0.875rem;
     font-weight: 500;
     padding: 0.75rem 0.875rem;
+    min-block-size: 44px;
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
@@ -239,6 +274,29 @@
     scroll-snap-align: start;
     cursor: pointer;
     transition: color 150ms ease-out;
+  }
+
+  @media (max-width: 480px) {
+    .sv-topbar-inner {
+      padding-inline: max(0.875rem, env(safe-area-inset-left, 0px))
+        max(0.875rem, env(safe-area-inset-right, 0px));
+    }
+
+    .sv-subnav-inner {
+      padding-inline: max(0.5rem, env(safe-area-inset-left, 0px))
+        max(0.5rem, env(safe-area-inset-right, 0px));
+    }
+
+    .sv-tab {
+      font-size: 0.8125rem;
+      padding: 0.65rem 0.625rem;
+      gap: 0.35rem;
+    }
+
+    .sv-main {
+      padding-inline: max(0.875rem, env(safe-area-inset-left, 0px))
+        max(0.875rem, env(safe-area-inset-right, 0px));
+    }
   }
 
   .sv-tab:focus-visible {
@@ -281,7 +339,8 @@
     width: 100%;
     max-width: var(--sv-max-width);
     margin: 0 auto;
-    padding: 1.5rem 1.25rem 3rem;
+    padding: 1.5rem max(1.25rem, env(safe-area-inset-right, 0px)) 3rem
+      max(1.25rem, env(safe-area-inset-left, 0px));
     display: flex;
     flex-direction: column;
     gap: 1.25rem;
@@ -303,6 +362,15 @@
     font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--sv-ink);
+    text-wrap: balance;
+  }
+
+  .sv-card-title {
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--sv-ink);
   }
 
   .sv-section-desc {
@@ -310,6 +378,12 @@
     font-size: 0.875rem;
     color: var(--sv-ink-muted);
     max-width: 68ch;
+    text-wrap: pretty;
+  }
+
+  .sv-infotip-btn {
+    min-inline-size: 24px;
+    min-block-size: 24px;
   }
 
   /* Wallet menu wrapper & native Popover panel (modern-web-guidance: Popover + Anchor Positioning) */
@@ -575,34 +649,32 @@
 
   /* Lookup TopUp form & target preview */
   .sv-lookup-form {
-    display: flex;
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: minmax(190px, 240px) minmax(170px, 200px) auto;
+    align-items: start;
     gap: 0.625rem;
-    flex-wrap: wrap;
+    justify-content: start;
   }
 
-  .sv-lookup-field-id {
-    flex: 0 1 240px;
-    min-width: 190px;
-  }
-
+  .sv-lookup-field-id,
   .sv-lookup-field-amount {
-    flex: 0 1 200px;
-    min-width: 170px;
+    min-width: 0;
   }
 
   .sv-lookup-submit {
     padding-top: 1.5rem;
   }
 
-  @media (max-width: 600px) {
-    .sv-lookup-field-id,
-    .sv-lookup-field-amount {
-      flex: 1 1 100%;
+  @media (max-width: 680px) {
+    .sv-lookup-form {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .sv-lookup-submit {
       padding-top: 0;
+    }
+
+    .sv-lookup-submit button {
       width: 100%;
     }
   }
@@ -652,6 +724,7 @@
     font-weight: 500;
     color: var(--sv-ink);
     text-align: right;
+    white-space: nowrap;
   }
 
   .sv-ledger-total {
@@ -766,14 +839,40 @@
     overflow: hidden;
   }
 
+  .sv-table-surface-head {
+    padding: 0.875rem 1rem 0.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .sv-mobile-select-all {
+    display: none;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--sv-ink);
+    min-block-size: 44px;
+    padding-inline: 0.25rem;
+    cursor: pointer;
+  }
+
+  @media (max-width: 780px) {
+    .sv-mobile-select-all {
+      display: inline-flex;
+    }
+  }
+
   .sv-table-toolbar {
-    padding: 0 1rem;
+    padding: 0 0.75rem;
     border-bottom: 1px solid var(--sv-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    flex-wrap: wrap;
   }
 
   .sv-table-wrapper {
@@ -781,6 +880,14 @@
     max-inline-size: 100%;
     max-block-size: min(560px, 72vh);
     container-type: inline-size;
+  }
+
+  /* Prevent nested vertical scrolling when rows stack into mobile cards */
+  @media (max-width: 780px) {
+    .sv-table-wrapper {
+      max-block-size: none;
+      overflow-y: visible;
+    }
   }
 
   .sv-table {
@@ -856,9 +963,23 @@
     border-bottom: 0;
   }
 
+  .sv-checkbox-hit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 28px;
+    min-block-size: 28px;
+    cursor: pointer;
+  }
+
+  .sv-checkbox-hit:has(:disabled) {
+    cursor: not-allowed;
+  }
+
   .sv-checkbox {
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
+    margin: 0;
     accent-color: var(--sv-accent);
     cursor: pointer;
   }
@@ -866,6 +987,26 @@
   .sv-checkbox:disabled {
     cursor: not-allowed;
     opacity: 0.45;
+  }
+
+  @media (pointer: coarse) {
+    .sv-checkbox-hit {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+    }
+
+    .sv-chip {
+      min-block-size: 44px;
+      padding-inline: 0.875rem;
+    }
+
+    .sv-wallet-item {
+      min-block-size: 44px;
+    }
+
+    .sv-table td[data-label="Thao tác"] button {
+      min-block-size: 44px;
+    }
   }
 
   @container (width < 720px) {
@@ -933,6 +1074,26 @@
     justify-content: space-between;
     gap: 1rem;
     flex-wrap: wrap;
+  }
+
+  .sv-batch-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 780px) {
+    .sv-batch-bar[data-has-selection="true"] {
+      position: sticky;
+      bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+      z-index: 15;
+      box-shadow: 0 8px 24px color-mix(in srgb, #000000 14%, transparent);
+    }
+
+    html:has(.sv-batch-bar[data-has-selection="true"]) {
+      scroll-padding-bottom: 9rem;
+    }
   }
 
   .sv-batch-reason {
@@ -1249,6 +1410,8 @@
     color: var(--sv-ink);
     width: min(460px, calc(100vw - 2rem));
     max-width: none;
+    max-block-size: calc(100dvh - 2rem);
+    overflow-y: auto;
     margin: auto;
     box-shadow: 0 20px 50px color-mix(in srgb, #000000 18%, transparent);
   }
@@ -1280,6 +1443,7 @@
     font-size: 1.125rem;
     font-weight: 600;
     letter-spacing: -0.015em;
+    text-wrap: balance;
   }
 
   .sv-dialog-footer {
@@ -1311,7 +1475,9 @@
   .sv-footer {
     border-top: 1px solid var(--sv-border);
     background: var(--sv-surface);
-    padding: 0.875rem 1.25rem;
+    padding: 0.875rem max(1.25rem, env(safe-area-inset-right, 0px))
+      max(0.875rem, env(safe-area-inset-bottom, 0px))
+      max(1.25rem, env(safe-area-inset-left, 0px));
     font-size: 0.75rem;
     color: var(--sv-ink-muted);
   }

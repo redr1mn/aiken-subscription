@@ -74,9 +74,9 @@ export function CancelDialog({
                 style={{ color: "var(--color-text-error)", flexShrink: 0 }}
                 aria-hidden="true"
               />
-              <h1 id="cancel-vault-dialog-title" className="sv-dialog-title">
+              <h2 id="cancel-vault-dialog-title" className="sv-dialog-title">
                 Xác nhận hủy gói Member #{vault.state.memberIndex}
-              </h1>
+              </h2>
             </Stack>
 
             <Text type="body" color="secondary">
