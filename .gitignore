@@ -1,10 +1,14 @@
 # Dependencies & build artifacts
 **/node_modules/
 01_onchain/build/
+01_onchain/plutus.json
 .next/
 dist/
 *.tsbuildinfo
 03_frontend/next-env.d.ts
+
+# Ephemeral script state
+04_preprod-proofs/output/run-state.json
 
 # Env & secrets
 **/.env
