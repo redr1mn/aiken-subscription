@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Layers, Lock, ShieldAlert, Zap } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -55,6 +55,40 @@ export function ProviderDashboard({
 
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const tablistRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // Fallback scroll-edge fades for browsers without scroll-driven animations
+  useEffect(() => {
+    const scroller = tablistRef.current;
+    if (!scroller) return;
+    if (
+      typeof CSS !== "undefined" &&
+      typeof CSS.supports === "function" &&
+      CSS.supports("animation-timeline", "scroll()")
+    ) {
+      return;
+    }
+    const first = scroller.firstElementChild;
+    const last = scroller.lastElementChild;
+    if (!first || !last) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, intersectionRatio } of entries) {
+          scroller.classList.toggle(
+            target === first ? "more-start" : "more-end",
+            intersectionRatio < 1,
+          );
+        }
+      },
+      { root: scroller, threshold: 1, rootMargin: "1px" },
+    );
+
+    observer.observe(first);
+    observer.observe(last);
+    return () => observer.disconnect();
+  }, []);
 
   const isLive = chain.mode === "live";
   const isProviderWallet =
@@ -242,6 +276,44 @@ export function ProviderDashboard({
     { id: "active", label: "Còn hạn", count: counts.active },
   ];
 
+  function selectFilterTab(index: number, shouldFocus = false) {
+    const tab = filterTabs[index];
+    if (!tab) return;
+    setActiveFilter(tab.id);
+    const el = tabRefs.current[index];
+    if (!el) return;
+    if (shouldFocus) el.focus();
+    el.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      ...({ container: "nearest" } as ScrollIntoViewOptions),
+    });
+  }
+
+  function handleTabKeyDown(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) {
+    const isRtl =
+      getComputedStyle(event.currentTarget).direction === "rtl";
+    const total = filterTabs.length;
+    let nextIndex: number | null = null;
+
+    if (event.key === "ArrowRight") {
+      nextIndex = isRtl ? (index - 1 + total) % total : (index + 1) % total;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = isRtl ? (index + 1) % total : (index - 1 + total) % total;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = total - 1;
+    }
+
+    if (nextIndex === null) return;
+    event.preventDefault();
+    selectFilterTab(nextIndex, true);
+  }
+
   return (
     <Stack gap={4}>
       {!isProviderWallet ? (
@@ -318,27 +390,41 @@ export function ProviderDashboard({
       <section className="sv-table-surface">
         <div className="sv-table-toolbar">
           <div
+            ref={tablistRef}
             role="tablist"
             aria-label="Lọc trạng thái Vault"
             className="sv-tablist"
           >
-            {filterTabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                id={`filter-tab-${tab.id}`}
-                aria-selected={activeFilter === tab.id}
-                className="sv-tab"
-                onClick={() => setActiveFilter(tab.id)}
-              >
-                <span>{tab.label}</span>
-                <span className="sv-tab-count">{tab.count}</span>
-              </button>
-            ))}
+            {filterTabs.map((tab, index) => {
+              const isSelected = activeFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  ref={(el) => {
+                    tabRefs.current[index] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`filter-tab-${tab.id}`}
+                  aria-selected={isSelected}
+                  tabIndex={isSelected ? 0 : -1}
+                  className="sv-tab"
+                  onClick={() => selectFilterTab(index, false)}
+                  onKeyDown={(e) => handleTabKeyDown(e, index)}
+                >
+                  <span>{tab.label}</span>
+                  <span className="sv-tab-count">{tab.count}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
+        <div
+          role="tabpanel"
+          id="vault-filter-tabpanel"
+          aria-labelledby={`filter-tab-${activeFilter}`}
+        >
         <div
           tabIndex={0}
           role="region"
@@ -519,6 +605,7 @@ export function ProviderDashboard({
               </tbody>
             </table>
           )}
+        </div>
         </div>
       </section>
     </Stack>

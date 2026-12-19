@@ -810,7 +810,7 @@ export function SubscriberPortal({
                     >
                       <strong className="tabular">
                         Member #{lookedUpVault.state.memberIndex} ·{" "}
-                        {lookedUpVault.tier} · {getStatusLabel(live.status)}
+                        {lookedUpVault.tier}
                       </strong>
                       <Badge
                         variant={statusBadgeVariant(live.status)}

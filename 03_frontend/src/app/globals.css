@@ -5,6 +5,18 @@
 @import "@astryxdesign/theme-neutral/fonts.css";
 @import "@astryxdesign/theme-neutral/theme.css";
 
+@property --sv-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --sv-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @layer app {
   :root,
   [data-astryx-theme="neutral"] {
@@ -153,6 +165,56 @@
     gap: 0.25rem;
     overflow-x: auto;
     scrollbar-width: none;
+    scroll-snap-type: inline proximity;
+    --sv-fade-size: 2.5rem;
+    --sv-fade-dir: right;
+    --sv-fade-start-pos: 0;
+    --sv-fade-end-pos: 100%;
+    scroll-padding-inline: var(--sv-fade-size);
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to var(--sv-fade-dir), black, transparent) var(--sv-fade-start-pos) 0 / var(--sv-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to var(--sv-fade-dir), transparent, black) var(--sv-fade-end-pos) 0 / var(--sv-fade-end) 100% no-repeat no-clip;
+  }
+
+  .sv-tablist:dir(rtl) {
+    --sv-fade-dir: left;
+    --sv-fade-start-pos: 100%;
+    --sv-fade-end-pos: 0;
+  }
+
+  @supports (animation-timeline: scroll()) {
+    .sv-tablist {
+      animation: sv-reveal-fade-start linear both, sv-hide-fade-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--sv-fade-size), calc(100% - var(--sv-fade-size)) 100%;
+    }
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    .sv-tablist {
+      transition: --sv-fade-start 200ms ease-out, --sv-fade-end 200ms ease-out;
+    }
+
+    .sv-tablist.more-start {
+      --sv-fade-start: var(--sv-fade-size);
+    }
+
+    .sv-tablist.more-end {
+      --sv-fade-end: var(--sv-fade-size);
+    }
+  }
+
+  @keyframes sv-reveal-fade-start {
+    to {
+      --sv-fade-start: var(--sv-fade-size);
+    }
+  }
+
+  @keyframes sv-hide-fade-end {
+    from {
+      --sv-fade-end: var(--sv-fade-size);
+    }
   }
 
   .sv-tablist::-webkit-scrollbar {
@@ -174,8 +236,13 @@
     gap: 0.45rem;
     white-space: nowrap;
     flex: none;
+    scroll-snap-align: start;
     cursor: pointer;
     transition: color 150ms ease-out;
+  }
+
+  .sv-tab:focus-visible {
+    outline-offset: -2px;
   }
 
   .sv-tab:hover {
@@ -245,25 +312,98 @@
     max-width: 68ch;
   }
 
-  /* Wallet menu wrapper */
+  /* Wallet menu wrapper & native Popover panel (modern-web-guidance: Popover + Anchor Positioning) */
   .sv-wallet-anchor {
     position: relative;
   }
 
   .sv-wallet-panel {
-    position: absolute;
-    top: calc(100% + 0.5rem);
-    right: 0;
-    z-index: 40;
     width: min(320px, calc(100vw - 2rem));
+    max-block-size: calc(100dvh - 2rem);
+    overflow-y: auto;
     background: var(--color-background-popover);
+    color: var(--sv-ink);
     border: 1px solid var(--sv-border-strong);
     border-radius: var(--sv-radius-lg);
     box-shadow: 0 10px 28px color-mix(in srgb, #000000 12%, transparent);
     padding: 0.875rem;
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 160ms;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sv-wallet-panel {
+      transform: translateY(-4px) scale(0.98);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sv-wallet-panel {
+      transition-duration: 80ms;
+    }
+  }
+
+  @supports not selector(:popover-open) {
+    .sv-wallet-panel:not(.\:popover-open):not([data-fallback-open="true"]) {
+      display: none;
+    }
+  }
+
+  .sv-wallet-panel:is(:popover-open, .\:popover-open),
+  .sv-wallet-panel[data-fallback-open="true"] {
     display: flex;
     flex-direction: column;
     gap: 0.625rem;
+    opacity: 1;
+  }
+
+  @starting-style {
+    .sv-wallet-panel:is(:popover-open, .\:popover-open),
+    .sv-wallet-panel[data-fallback-open="true"] {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sv-wallet-panel:is(:popover-open, .\:popover-open),
+    .sv-wallet-panel[data-fallback-open="true"] {
+      transform: translateY(0) scale(1);
+    }
+
+    @starting-style {
+      .sv-wallet-panel:is(:popover-open, .\:popover-open),
+      .sv-wallet-panel[data-fallback-open="true"] {
+        transform: translateY(-4px) scale(0.98);
+      }
+    }
+  }
+
+  @supports (position-area: block-end) {
+    .sv-wallet-panel[popover] {
+      inset: auto;
+      margin: 0.5rem 0;
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+  }
+
+  @supports not (position-area: block-end) {
+    .sv-wallet-panel[data-anchor-fallback="true"] {
+      position: fixed;
+      inset: var(--sv-popover-top, auto) var(--sv-popover-right, auto) auto auto;
+      margin: 0;
+    }
+  }
+
+  .sv-wallet-panel[data-fallback-open="true"] {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    z-index: 40;
+    margin: 0;
   }
 
   .sv-wallet-item {
@@ -989,13 +1129,9 @@
   }
 
   .sv-raw-details {
+    border-top: 0;
+    padding-top: 0;
     font-size: 0.75rem;
-    color: var(--sv-ink-muted);
-  }
-
-  .sv-raw-details summary {
-    cursor: pointer;
-    user-select: none;
     color: var(--sv-ink-muted);
   }
 

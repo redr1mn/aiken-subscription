@@ -317,7 +317,7 @@ export function TxStatusTray({ nowMs }: { nowMs: number }) {
                   <Text type="supporting" color="secondary">
                     Cách xử lý: {displayItem.error.recovery}
                   </Text>
-                  <details className="sv-raw-details">
+                  <details className="sv-tech-details sv-raw-details">
                     <summary>Chi tiết kỹ thuật</summary>
                     <pre>{displayItem.error.raw}</pre>
                   </details>
