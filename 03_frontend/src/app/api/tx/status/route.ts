@@ -37,17 +37,69 @@ export async function GET(request: Request) {
     };
     return NextResponse.json(response);
   } catch (err) {
-    const message = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    const raw = err instanceof Error ? err.message : String(err);
+    const lower = raw.toLowerCase();
     // Blockfrost returns 404 while a submitted transaction is still in mempool / propagating
-    if (message.includes("404") || message.includes("not found")) {
+    if (lower.includes("404") || lower.includes("not found")) {
       return NextResponse.json<TxStatusResponse>({
         confirmed: false,
         txHash,
       });
     }
-    return NextResponse.json<TxStatusResponse>({
-      confirmed: false,
-      txHash,
-    });
+
+    if (
+      lower.includes("429") ||
+      lower.includes("rate limit") ||
+      lower.includes("too many requests")
+    ) {
+      return NextResponse.json(
+        {
+          error: {
+            title: "Blockfrost đang giới hạn lượt truy vấn",
+            message:
+              "Hệ thống tạm thời bị giới hạn tần suất khi kiểm tra trạng thái block trên Preprod.",
+            recovery:
+              "Mở Cardanoscan để kiểm tra txHash hoặc chờ vài giây rồi thử làm mới lại.",
+            raw,
+          },
+        },
+        { status: 503 },
+      );
+    }
+
+    if (
+      lower.includes("401") ||
+      lower.includes("403") ||
+      lower.includes("invalid project") ||
+      lower.includes("forbidden")
+    ) {
+      return NextResponse.json(
+        {
+          error: {
+            title: "Không xác thực được với Blockfrost",
+            message:
+              "Khóa API Blockfrost bị từ chối hoặc không đúng mạng Preprod.",
+            recovery:
+              "Kiểm tra BLOCKFROST_PROJECT_ID trong 03_frontend/.env.local và mở Cardanoscan để xem giao dịch.",
+            raw,
+          },
+        },
+        { status: 502 },
+      );
+    }
+
+    return NextResponse.json(
+      {
+        error: {
+          title: "Lỗi truy vấn trạng thái từ Blockfrost",
+          message:
+            "Máy chủ không thể kiểm tra xem giao dịch đã vào block Preprod hay chưa.",
+          recovery:
+            "Mở liên kết Cardanoscan Preprod để kiểm tra trực tiếp trước khi gửi lại giao dịch.",
+          raw,
+        },
+      },
+      { status: 502 },
+    );
   }
 }

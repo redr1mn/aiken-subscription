@@ -1057,6 +1057,31 @@
     gap: 0.625rem;
   }
 
+  .sv-tx-bar-confirmed {
+    border-top: 1px solid var(--sv-border);
+    padding-top: 0.5rem;
+  }
+
+  .sv-tx-parallel-list {
+    border-top: 1px dashed var(--sv-border-strong);
+    padding-top: 0.625rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .sv-tx-parallel-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 0.8125rem;
+  }
+
+  .sv-history-error-details {
+    margin-top: 0.125rem;
+  }
+
   .sv-history-empty {
     padding: 1.5rem 0.5rem;
   }

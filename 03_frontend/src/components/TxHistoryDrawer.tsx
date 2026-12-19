@@ -29,14 +29,15 @@ export interface TxHistoryDrawerProps {
   renderPhaseBadge: (item: TxTrackerItem) => React.ReactNode;
 }
 
-type HistoryFilter = "all" | "subscribe" | "topup" | "cancel";
+type HistoryFilter = "all" | "subscribe" | "topup" | "collect" | "cancel";
 
 function isInFlight(item: TxTrackerItem): boolean {
   return (
     item.phase === "building" ||
     item.phase === "signing" ||
     item.phase === "submitting" ||
-    item.phase === "confirming"
+    item.phase === "confirming" ||
+    item.phase === "refreshing"
   );
 }
 
@@ -51,6 +52,11 @@ export function TxHistoryDrawer({
 
   const filteredItems = useMemo(() => {
     if (filter === "all") return items;
+    if (filter === "collect") {
+      return items.filter(
+        (item) => item.kind === "single_charge" || item.kind === "batch_charge",
+      );
+    }
     return items.filter((item) => item.kind === filter);
   }, [items, filter]);
 
@@ -89,8 +95,9 @@ export function TxHistoryDrawer({
               >
                 <SegmentedControlItem value="all" label="Tất cả" />
                 <SegmentedControlItem value="subscribe" label="Đăng ký" />
-                <SegmentedControlItem value="topup" label="Nạp thêm" />
-                <SegmentedControlItem value="cancel" label="Hủy gói" />
+                <SegmentedControlItem value="topup" label="Nạp" />
+                <SegmentedControlItem value="collect" label="Thu phí" />
+                <SegmentedControlItem value="cancel" label="Hủy" />
               </SegmentedControl>
 
               {filteredItems.length === 0 ? (
@@ -111,7 +118,7 @@ export function TxHistoryDrawer({
                     }
                     description={
                       items.length === 0
-                        ? "Các giao dịch đăng ký, nạp thêm, nạp hộ và hủy gói sẽ tự động lưu tại trình duyệt này."
+                        ? "Các giao dịch đăng ký, nạp thêm, nạp hộ, thu phí, Batch Collect và hủy gói sẽ tự động lưu tại trình duyệt này."
                         : "Chọn bộ lọc Tất cả để xem toàn bộ lịch sử đã lưu."
                     }
                   />
@@ -182,12 +189,30 @@ export function TxHistoryDrawer({
                                 aria-hidden="true"
                               />
                             </a>
-                          ) : item.error ? (
-                            <Text type="supporting" color="secondary">
-                              {item.error.title}
-                            </Text>
                           ) : null}
                         </div>
+
+                        {item.error ? (
+                          <details className="sv-tech-details sv-raw-details sv-history-error-details">
+                            <summary>{item.error.title}</summary>
+                            <div className="sv-tech-details-body">
+                              <p>{item.error.message}</p>
+                              <p>
+                                <strong>Cách xử lý:</strong>{" "}
+                                {item.error.recovery}
+                              </p>
+                              {item.error.raw ? (
+                                <pre>{item.error.raw}</pre>
+                              ) : null}
+                            </div>
+                          </details>
+                        ) : (item.phase === "error" ||
+                            item.phase === "timeout") &&
+                          item.detail ? (
+                          <Text type="supporting" color="secondary">
+                            {item.detail}
+                          </Text>
+                        ) : null}
                       </li>
                     );
                   })}

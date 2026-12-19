@@ -39,7 +39,8 @@ function isInFlightPhase(phase: TxTrackerItem["phase"]): boolean {
     phase === "building" ||
     phase === "signing" ||
     phase === "submitting" ||
-    phase === "confirming"
+    phase === "confirming" ||
+    phase === "refreshing"
   );
 }
 
@@ -55,6 +56,7 @@ function getActiveStepIndex(item: TxTrackerItem): number {
       return 2;
     case "error":
       return item.failedStepIndex ?? 0;
+    case "refreshing":
     case "confirmed":
       return 3;
   }
@@ -66,11 +68,16 @@ function renderPhaseBadge(item: TxTrackerItem) {
     case "signing":
     case "submitting":
     case "confirming":
+    case "refreshing":
       return (
         <Badge
           variant="info"
           label={
-            item.phase === "confirming" ? "Đang chờ xác nhận" : "Đang xử lý"
+            item.phase === "refreshing"
+              ? "Đang cập nhật..."
+              : item.phase === "confirming"
+                ? "Đang chờ xác nhận"
+                : "Đang xử lý"
           }
           icon={
             <Loader2
@@ -173,10 +180,13 @@ export function TxStatusTray({ nowMs }: { nowMs: number }) {
     [items, walletKey],
   );
 
-  const activeInFlightItem = useMemo(
-    () => items.find((item) => isInFlightPhase(item.phase)) ?? null,
+  const inFlightItems = useMemo(
+    () => items.filter((item) => isInFlightPhase(item.phase)),
     [items],
   );
+
+  const activeInFlightItem = inFlightItems[0] ?? null;
+  const secondaryInFlightItems = inFlightItems.slice(1);
 
   const displayItem = activeInFlightItem ?? (walletKey ? walletItems[0] ?? null : null);
   const isOtherWalletInFlight = Boolean(
@@ -327,6 +337,83 @@ export function TxStatusTray({ nowMs }: { nowMs: number }) {
                   {displayItem.detail}
                 </Text>
               ) : null}
+            </div>
+          ) : displayItem && isConfirmed && displayItem.detail ? (
+            <div className="sv-tx-bar-confirmed">
+              <Text type="supporting" color="secondary">
+                {displayItem.detail}
+              </Text>
+            </div>
+          ) : null}
+
+          {secondaryInFlightItems.length > 0 ? (
+            <div
+              className="sv-tx-parallel-list"
+              aria-label={`${secondaryInFlightItems.length} giao dịch khác đang xử lý`}
+            >
+              <Text type="supporting" color="secondary">
+                Đang chạy song song ({secondaryInFlightItems.length} giao dịch
+                khác):
+              </Text>
+              {secondaryInFlightItems.map((tx) => {
+                const txAction = getTxActionLabel(tx.kind, tx.isThirdParty);
+                const txAmount = formatTxAmountDelta(
+                  tx.amountLovelace,
+                  tx.amountSign,
+                );
+                const txTarget = tx.memberDisplay ?? tx.label;
+                const txElapsed = formatElapsed(tx.startedAtMs, nowMs);
+                return (
+                  <div key={tx.id} className="sv-tx-parallel-row">
+                    {renderPhaseBadge(tx)}
+                    <span className="sv-tx-summary-action">{txAction}</span>
+                    <span className="sv-tx-sep" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="sv-tx-summary-target tabular">
+                      {txTarget}
+                    </span>
+                    {txAmount ? (
+                      <>
+                        <span className="sv-tx-sep" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="sv-tx-summary-amount tabular">
+                          {txAmount}
+                        </span>
+                      </>
+                    ) : null}
+                    <span className="sv-tx-sep" aria-hidden="true">
+                      ·
+                    </span>
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {txElapsed}
+                    </Text>
+                    {tx.txHash ? (
+                      <>
+                        <span className="sv-tx-sep" aria-hidden="true">
+                          ·
+                        </span>
+                        <a
+                          className="sv-link sv-tx-explorer-link"
+                          href={cardanoscanTxUrl(tx.txHash)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <span className="mono-data">
+                            {shortenTxHash(tx.txHash)}
+                          </span>
+                          <ExternalLink
+                            size={12}
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </a>
+                      </>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           ) : null}
         </section>

@@ -142,6 +142,7 @@ export type TxLifecyclePhase =
   | "signing"
   | "submitting"
   | "confirming"
+  | "refreshing"
   | "confirmed"
   | "error"
   | "timeout";

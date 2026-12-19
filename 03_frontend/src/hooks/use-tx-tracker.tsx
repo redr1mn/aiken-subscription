@@ -22,6 +22,7 @@ import type {
 
 const POLL_INTERVAL_MS = 4_000;
 const MAX_POLL_ATTEMPTS = 24; // ~96 seconds before safe unlock + manual refresh suggestion
+const MAX_CONSECUTIVE_STATUS_ERRORS = 3;
 const TX_HISTORY_STORAGE_KEY = "sv.txHistory.v1";
 const MAX_HISTORY_ITEMS = 100;
 
@@ -30,7 +31,8 @@ function isInFlightPhase(phase: TxTrackerItem["phase"]): boolean {
     phase === "building" ||
     phase === "signing" ||
     phase === "submitting" ||
-    phase === "confirming"
+    phase === "confirming" ||
+    phase === "refreshing"
   );
 }
 
@@ -372,6 +374,9 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
         );
 
         // 4. Poll Blockfrost confirmation status
+        let consecutiveStatusErrors = 0;
+        let lastStatusError: FriendlyErrorPayload | null = null;
+
         for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
           await wait(POLL_INTERVAL_MS);
           try {
@@ -379,31 +384,129 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
               `/api/tx/status?txHash=${encodeURIComponent(txHash)}`,
               { cache: "no-store" },
             );
-            if (!statusRes.ok) continue;
+
+            if (!statusRes.ok) {
+              consecutiveStatusErrors += 1;
+              let errPayload: FriendlyErrorPayload = {
+                title: `Không kiểm tra được trạng thái (HTTP ${statusRes.status})`,
+                message:
+                  "Máy chủ Blockfrost trả về lỗi khi kiểm tra xác nhận giao dịch trên Preprod.",
+                recovery:
+                  "Mở liên kết Cardanoscan Preprod để kiểm tra trực tiếp trước khi gửi lại giao dịch.",
+                raw: `HTTP ${statusRes.status} from /api/tx/status`,
+              };
+              try {
+                const errJson = (await statusRes.json()) as {
+                  error?: FriendlyErrorPayload;
+                };
+                if (errJson?.error) {
+                  errPayload = errJson.error;
+                }
+              } catch {
+                // Keep HTTP fallback payload when response body is not JSON
+              }
+              lastStatusError = errPayload;
+
+              const isAuthError =
+                statusRes.status === 401 ||
+                statusRes.status === 403 ||
+                errPayload.title.toLowerCase().includes("xác thực");
+
+              if (
+                isAuthError ||
+                consecutiveStatusErrors >= MAX_CONSECUTIVE_STATUS_ERRORS
+              ) {
+                releaseLocks(vaultKeys, lockOracle);
+                updateItem(id, {
+                  phase: "timeout",
+                  txHash,
+                  detail: `${errPayload.title}. Đã mở khóa tạm thời — hãy kiểm tra Cardanoscan trước khi gửi tiếp.`,
+                  error: errPayload,
+                });
+                setAnnouncement(
+                  `${options.label}: gián đoạn kiểm tra trạng thái (${errPayload.title}). Vui lòng kiểm tra Cardanoscan.`,
+                );
+                return false;
+              }
+
+              updateItem(id, {
+                phase: "confirming",
+                txHash,
+                detail: `Tạm gián đoạn kiểm tra Blockfrost (${errPayload.title}). Đang tự thử lại (${consecutiveStatusErrors}/${MAX_CONSECUTIVE_STATUS_ERRORS})...`,
+              });
+              continue;
+            }
+
+            consecutiveStatusErrors = 0;
+            lastStatusError = null;
+
             const status = (await statusRes.json()) as TxStatusResponse;
             if (status.confirmed) {
               updateItem(id, {
-                phase: "confirmed",
+                phase: "refreshing",
                 txHash,
                 detail:
-                  "Đã nhận xác nhận trên Preprod — đang tự động mở khóa và cập nhật số dư mới.",
+                  "Đã xác nhận trên Preprod — đang cập nhật số dư mới và mở khóa thao tác...",
               });
+              setAnnouncement(
+                `${options.label}: đã xác nhận trên Preprod, đang cập nhật số dư mới.`,
+              );
+
+              let refreshOk = true;
               if (options.onConfirmed) {
-                await options.onConfirmed();
+                try {
+                  await options.onConfirmed();
+                } catch {
+                  refreshOk = false;
+                }
               }
+
               releaseLocks(vaultKeys, lockOracle);
               updateItem(id, {
                 phase: "confirmed",
                 txHash,
-                detail: "Đã xác nhận trên Preprod. Đã mở khóa và cập nhật số dư mới.",
+                detail: refreshOk
+                  ? "Đã xác nhận trên Preprod. Đã mở khóa và cập nhật số dư mới."
+                  : "Đã xác nhận trên Preprod và mở khóa. Nhấn Làm mới nếu số dư chưa cập nhật.",
               });
               setAnnouncement(
-                `${options.label}: đã xác nhận trên Preprod và cập nhật số dư mới.`,
+                refreshOk
+                  ? `${options.label}: đã xác nhận trên Preprod và cập nhật số dư mới.`
+                  : `${options.label}: đã xác nhận trên Preprod. Nhấn Làm mới để đồng bộ số dư.`,
               );
               return true;
             }
-          } catch {
-            // Continue polling until timeout window completes
+          } catch (pollErr) {
+            consecutiveStatusErrors += 1;
+            const rawPoll =
+              pollErr instanceof Error ? pollErr.message : String(pollErr);
+            lastStatusError = {
+              title: "Mất kết nối khi kiểm tra trạng thái",
+              message:
+                "Không thể kết nối tới máy chủ để kiểm tra giao dịch trên Preprod.",
+              recovery:
+                "Kiểm tra mạng và mở Cardanoscan để xem txHash trước khi gửi giao dịch mới.",
+              raw: rawPoll,
+            };
+            if (consecutiveStatusErrors >= MAX_CONSECUTIVE_STATUS_ERRORS) {
+              releaseLocks(vaultKeys, lockOracle);
+              updateItem(id, {
+                phase: "timeout",
+                txHash,
+                detail:
+                  "Mất kết nối khi kiểm tra trạng thái. Hãy kiểm tra Cardanoscan trước khi gửi lại.",
+                error: lastStatusError,
+              });
+              setAnnouncement(
+                `${options.label}: mất kết nối khi kiểm tra xác nhận, hãy kiểm tra Cardanoscan.`,
+              );
+              return false;
+            }
+            updateItem(id, {
+              phase: "confirming",
+              txHash,
+              detail: `Tạm mất kết nối khi kiểm tra trạng thái. Đang tự thử lại (${consecutiveStatusErrors}/${MAX_CONSECUTIVE_STATUS_ERRORS})...`,
+            });
           }
         }
 
@@ -414,6 +517,7 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
           txHash,
           detail:
             "Chờ xác nhận quá 96 giây. Nút thao tác đã tự mở khóa — hãy kiểm tra Cardanoscan và làm mới danh sách.",
+          ...(lastStatusError ? { error: lastStatusError } : {}),
         });
         setAnnouncement(
           `${options.label}: quá thời gian chờ xác nhận, đã tự mở khóa nút thao tác.`,
