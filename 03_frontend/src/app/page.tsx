@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Repeat, Users, LayoutDashboard } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -20,9 +20,10 @@ import type { ChainStateResponse, FriendlyErrorPayload } from "@/lib/types";
 type ActiveView = "subscriber" | "provider";
 
 export default function HomePage() {
-  const { wrongNetwork } = useWallet();
+  const { address, wrongNetwork } = useWallet();
 
   const [view, setView] = useState<ActiveView>("subscriber");
+  const lastAutoRoutedAddressRef = useRef<string | null>(null);
   const [chain, setChain] = useState<ChainStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -66,6 +67,24 @@ export default function HomePage() {
   useEffect(() => {
     void fetchChainState(false);
   }, [fetchChainState]);
+
+  // Auto-switch once to Provider Dashboard when connecting the Provider wallet
+  useEffect(() => {
+    if (!address) {
+      lastAutoRoutedAddressRef.current = null;
+      return;
+    }
+    const providerAddress = chain?.deployment.providerAddress;
+    if (!providerAddress) return;
+
+    const normalizedAddr = address.toLowerCase();
+    if (lastAutoRoutedAddressRef.current === normalizedAddr) return;
+    lastAutoRoutedAddressRef.current = normalizedAddr;
+
+    if (normalizedAddr === providerAddress.toLowerCase()) {
+      setView("provider");
+    }
+  }, [address, chain?.deployment.providerAddress]);
 
   // 1-second tick for live countdowns & automatic due-status reclassification
   useEffect(() => {

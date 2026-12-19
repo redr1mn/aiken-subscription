@@ -709,17 +709,17 @@ export function SubscriberPortal({
       <Card padding={4}>
         <Stack gap={3}>
           <Stack gap={0.5}>
-            <h2 className="sv-section-title">Nạp tiền hộ theo mã hội viên</h2>
-            <p className="sv-section-desc sv-inline-label">
-              <span>
-                Nạp thêm tADA vào gói của người khác chỉ bằng mã hội viên —
-                không làm thay đổi chủ thẻ hay lịch thu phí.
-              </span>
+            <div className="sv-inline-label">
+              <h2 className="sv-section-title">Nạp tiền hộ theo mã hội viên</h2>
               <InfoTip
                 size="xsm"
                 label="Chi tiết kỹ thuật nạp hộ"
                 content="Giao dịch TopUp chỉ cộng thêm tADA vào UTxO Vault chứa Reference NFT (100) và giữ nguyên toàn bộ inline datum."
               />
+            </div>
+            <p className="sv-section-desc">
+              Nạp thêm tADA vào gói của người khác chỉ bằng mã hội viên — không
+              làm thay đổi chủ thẻ hay lịch thu phí.
             </p>
           </Stack>
 

@@ -794,13 +794,21 @@
     transition: background 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out;
   }
 
-  .sv-chip:hover:not(:disabled) {
+  .sv-chip:not([aria-pressed="true"]):hover:not(:disabled) {
     background: var(--sv-surface-subtle);
+    border-color: var(--sv-ink-muted);
+    color: var(--sv-ink);
   }
 
   .sv-chip[aria-pressed="true"] {
     background: var(--sv-accent);
     border-color: var(--sv-accent);
+    color: var(--color-on-accent);
+  }
+
+  .sv-chip[aria-pressed="true"]:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--sv-accent) 88%, var(--color-on-accent));
+    border-color: color-mix(in srgb, var(--sv-accent) 88%, var(--color-on-accent));
     color: var(--color-on-accent);
   }
 
