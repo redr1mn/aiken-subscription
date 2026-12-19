@@ -929,6 +929,42 @@
     border-radius: var(--sv-radius-lg);
   }
 
+  .sv-field-hint {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--sv-ink-muted);
+  }
+
+  .sv-topup-preview {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--sv-ink-muted);
+  }
+
+  .sv-rules-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+    margin-block: 0.25rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sv-rules-table th,
+  .sv-rules-table td {
+    text-align: left;
+    padding: 0.3rem 0.4rem;
+    border-bottom: 1px solid var(--sv-border);
+  }
+
+  .sv-rules-table th.num,
+  .sv-rules-table td.num {
+    text-align: right;
+  }
+
+  .sv-rules-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
   /* Inline quick-amount chips */
   .sv-chip-row {
     display: flex;

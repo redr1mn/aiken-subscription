@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   ChevronUp,
@@ -25,14 +25,16 @@ import { useTxTracker } from "@/hooks/use-tx-tracker";
 import { useWallet } from "@/hooks/use-wallet";
 import {
   computeVaultDisplayAmounts,
+  estimateCoveredCycles,
   evaluateVaultStatusAt,
   formatAda,
   formatAdaCeil,
   formatCountdown,
+  formatCycleDuration,
   getStatusLabel,
   getTierLabel,
   getTierProgress,
-  parseAdaToLovelace,
+  parseAdaInput,
   shortenTxHash,
 } from "@/lib/format";
 import type { ChainStateResponse, SerializedVaultRecord } from "@/lib/types";
@@ -67,6 +69,7 @@ export function SubscriberPortal({
   const {
     address,
     wrongNetwork,
+    lovelace,
     utxos,
     collateral,
     heldUnits,
@@ -77,19 +80,48 @@ export function SubscriberPortal({
 
   const isLive = chain.mode === "live";
   const baseFeeLovelace = BigInt(chain.deployment.baseFeeLovelace);
+  const silverFeeLovelace = (baseFeeLovelace * 90n) / 100n;
+  const goldFeeLovelace = (baseFeeLovelace * 80n) / 100n;
+  const cycleDurationLabel = formatCycleDuration(chain.deployment.cycleDurationMs);
   const minSubscribeDeposit = BigInt(chain.oracle.nextMinUtxoLovelace);
+  const walletLovelace = BigInt(lovelace || "0");
 
   // Subscribe form state
   const [depositInput, setDepositInput] = useState("25");
-  const parsedDeposit = parseAdaToLovelace(depositInput);
-  const depositValid =
-    parsedDeposit !== null && parsedDeposit >= minSubscribeDeposit;
+  const [depositTouched, setDepositTouched] = useState(false);
+  const depositParsed = parseAdaInput(depositInput);
+  const parsedDeposit = depositParsed.value;
+  const depositBelowMin =
+    parsedDeposit !== null && parsedDeposit < minSubscribeDeposit;
+  const depositValid = parsedDeposit !== null && !depositBelowMin;
   const subscribeDisplay = computeVaultDisplayAmounts(
     parsedDeposit ?? 0n,
     minSubscribeDeposit,
+    true,
   );
+  const minSubscribeCeilCents = (minSubscribeDeposit + 9_999n) / 10_000n;
+  const subscribeSpendableLovelace =
+    parsedDeposit !== null && parsedDeposit > minSubscribeCeilCents * 10_000n
+      ? parsedDeposit - minSubscribeCeilCents * 10_000n
+      : 0n;
+  const subscribeCoveredCycles = depositValid
+    ? estimateCoveredCycles(subscribeSpendableLovelace, 2, baseFeeLovelace)
+    : 0;
   const totalOutOfPocket =
     parsedDeposit !== null ? baseFeeLovelace + parsedDeposit : 0n;
+  const subscribeInsufficientWallet =
+    Boolean(address) &&
+    depositValid &&
+    totalOutOfPocket > walletLovelace;
+  const subscribeInputError = depositParsed.error
+    ? depositParsed.error
+    : depositTouched && !depositInput.trim()
+      ? "Nhập số tADA nạp trước vào Vault (ví dụ: 25)."
+      : depositBelowMin
+        ? `Cần tối thiểu ${formatAdaCeil(minSubscribeDeposit)} tADA để đáp ứng min-UTxO của Vault.`
+        : subscribeInsufficientWallet
+          ? `Số dư ví không đủ (${formatAda(walletLovelace)} tADA). Cần ${formatAdaCeil(totalOutOfPocket)} tADA (chưa gồm phí mạng).`
+          : null;
 
   // Demo inspection toggle so learners can preview membership cards before connecting a funded wallet
   const [showDemoCards, setShowDemoCards] = useState(chain.mode === "demo");
@@ -97,6 +129,13 @@ export function SubscriberPortal({
   // Inline TopUp per card state
   const [expandedTopUpKey, setExpandedTopUpKey] = useState<string | null>(null);
   const [topUpAmounts, setTopUpAmounts] = useState<Record<string, string>>({});
+  const [topUpTouched, setTopUpTouched] = useState<Record<string, boolean>>({});
+  const topUpInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!expandedTopUpKey) return;
+    requestAnimationFrame(() => topUpInputRef.current?.focus());
+  }, [expandedTopUpKey]);
 
   // Lookup Vault by Member #N for "TopUp hộ"
   const [lookupInput, setLookupInput] = useState("");
@@ -130,7 +169,12 @@ export function SubscriberPortal({
     return chain.vaults.find((v) => v.state.memberIndex === idx) ?? null;
   }, [chain.vaults, lookupClean]);
 
-  const parsedLookupTopUp = parseAdaToLovelace(lookupTopUpAmount);
+  const lookupAmountParsed = parseAdaInput(lookupTopUpAmount);
+  const parsedLookupTopUp = lookupAmountParsed.value;
+  const lookupInsufficientWallet =
+    Boolean(address) &&
+    parsedLookupTopUp !== null &&
+    parsedLookupTopUp > walletLovelace;
   const lookupMemberError =
     lookupFormatInvalid
       ? "Mã hội viên phải là số nguyên dương (ví dụ: 4)."
@@ -139,18 +183,28 @@ export function SubscriberPortal({
         : lookupTouched && lookupClean.length === 0
           ? "Nhập mã hội viên cần nạp hộ (ví dụ: 4)."
           : null;
-  const lookupAmountError =
-    (lookupAmountTouched || lookupTopUpAmount.trim().length > 0) &&
-    parsedLookupTopUp === null
-      ? "Nhập số tADA lớn hơn 0 (ví dụ: 10)."
-      : null;
+  const lookupAmountError = lookupAmountParsed.error
+    ? lookupAmountParsed.error
+    : lookupAmountTouched && !lookupTopUpAmount.trim()
+      ? "Nhập số tADA cần nạp hộ (ví dụ: 10)."
+      : lookupInsufficientWallet
+        ? `Số dư ví không đủ (${formatAda(walletLovelace)} tADA) để nạp hộ số tiền này.`
+        : null;
   const isLookedUpLocked = lookedUpVault
     ? lockedVaultKeys.has(lookedUpVault.utxoKey.toLowerCase())
     : false;
 
   async function handleSubscribe(e: React.FormEvent) {
     e.preventDefault();
-    if (!canSignLive || !address || !collateral || !depositValid || !parsedDeposit) {
+    setDepositTouched(true);
+    if (
+      !canSignLive ||
+      !address ||
+      !collateral ||
+      !depositValid ||
+      !parsedDeposit ||
+      subscribeInsufficientWallet
+    ) {
       return;
     }
     await runTransaction({
@@ -180,8 +234,20 @@ export function SubscriberPortal({
     rawAmount: string,
     isThirdParty = false,
   ) {
-    const addLovelace = parseAdaToLovelace(rawAmount);
-    if (!canSignLive || !address || !collateral || !addLovelace) return;
+    if (!isThirdParty) {
+      setTopUpTouched((prev) => ({ ...prev, [vault.utxoKey]: true }));
+    }
+    const parsed = parseAdaInput(rawAmount);
+    const addLovelace = parsed.value;
+    if (
+      !canSignLive ||
+      !address ||
+      !collateral ||
+      !addLovelace ||
+      addLovelace > walletLovelace
+    ) {
+      return;
+    }
 
     const ok = await runTransaction({
       kind: "topup",
@@ -238,33 +304,51 @@ export function SubscriberPortal({
     });
   }
 
-  const subscribeBlockReason = !isLive
-    ? "Cần cấu hình Preprod trực tiếp ở Chặng 4 để ký giao dịch."
+  const walletBlockReason = !isLive
+    ? "Đang ở chế độ xem trước — cần kết nối mạng Preprod trực tiếp để ký giao dịch."
+    : !address
+      ? null
+      : wrongNetwork
+        ? "Ví đang sai mạng — chuyển ví CIP-30 sang Preprod Testnet."
+        : !collateral
+          ? "Ví chưa có Collateral hợp lệ (>= 5 tADA)."
+          : null;
+
+  const subscribeBlockReason = walletBlockReason
+    ? walletBlockReason
     : !address
       ? "Kết nối ví CIP-30 ở góc trên để đăng ký."
-      : wrongNetwork
-        ? "Ví đang sai mạng — chuyển sang Preprod Testnet."
-        : !collateral
-          ? "Ví chưa có Collateral (>= 5 tADA)."
-          : oracleLocked
-            ? "Đang có giao dịch đăng ký khác chờ xác nhận trên Oracle."
-            : null;
+      : oracleLocked
+        ? "Đang có giao dịch đăng ký khác chờ xác nhận."
+        : null;
+
+  const topUpBaseBlockReason = walletBlockReason
+    ? walletBlockReason
+    : !address
+      ? "Kết nối ví CIP-30 ở góc trên để nạp tiền."
+      : null;
+
+  const lookupBaseBlockReason = walletBlockReason
+    ? walletBlockReason
+    : !address
+      ? "Kết nối ví CIP-30 ở góc trên để nạp hộ."
+      : null;
 
   const subscribeButtonLabel = oracleLocked
-    ? "Đang khóa Oracle chờ xác nhận..."
+    ? "Đang xử lý giao dịch đăng ký..."
     : parsedDeposit !== null && depositValid
       ? `Đăng ký Member #${chain.oracle.nextIndex} · ${formatAda(totalOutOfPocket)} tADA`
       : `Đăng ký Member #${chain.oracle.nextIndex}`;
 
   const subscribeCard = (
     <Card padding={4}>
-      <form onSubmit={(e) => void handleSubscribe(e)}>
+      <form onSubmit={(e) => void handleSubscribe(e)} noValidate>
         <Stack gap={3}>
           <Stack gap={1}>
             <h2 className="sv-section-title">Đăng ký gói thuê bao</h2>
             <p className="sv-section-desc">
-              Tạo gói thuê bao mới và nạp trước ngân sách để tự động gia hạn mỗi
-              chu kỳ. Mã hội viên kế tiếp:{" "}
+              Nạp trước ngân sách để tự động gia hạn mỗi{" "}
+              <strong>{cycleDurationLabel}</strong>. Mã hội viên kế tiếp:{" "}
               <strong className="tabular">Member #{chain.oracle.nextIndex}</strong>.
             </p>
           </Stack>
@@ -274,18 +358,26 @@ export function SubscriberPortal({
               label="Số tADA nạp trước vào Vault"
               value={depositInput}
               onChange={setDepositInput}
+              onBlur={() => setDepositTouched(true)}
               placeholder="Ví dụ: 25"
               inputMode="decimal"
               isDisabled={oracleLocked}
               status={
-                depositInput.trim() && !depositValid
+                subscribeInputError
                   ? {
                       type: "error",
-                      message: `Cần tối thiểu ${formatAdaCeil(minSubscribeDeposit)} tADA để đáp ứng min-UTxO của Vault.`,
+                      message: subscribeInputError,
                     }
                   : undefined
               }
             />
+            {depositParsed.usedCommaDecimal && parsedDeposit !== null && !depositParsed.error ? (
+              <p className="sv-field-hint tabular">
+                Đang hiểu dấu phẩy là phần thập phân:{" "}
+                <strong>{formatAda(parsedDeposit, 6).replace(/\.?0+$/, "")} tADA</strong>
+                . Khuyến nghị dùng dấu chấm (.) cho lần sau.
+              </p>
+            ) : null}
             <div className="sv-chip-row" aria-label="Mức nạp nhanh">
               {DEPOSIT_PRESETS.map((preset) => (
                 <button
@@ -294,7 +386,10 @@ export function SubscriberPortal({
                   className="sv-chip"
                   aria-pressed={depositInput.trim() === preset}
                   disabled={oracleLocked}
-                  onClick={() => setDepositInput(preset)}
+                  onClick={() => {
+                    setDepositInput(preset);
+                    setDepositTouched(true);
+                  }}
                 >
                   {preset} tADA
                 </button>
@@ -329,7 +424,10 @@ export function SubscriberPortal({
               </span>
             </div>
             <div className="sv-ledger-row">
-              <span className="sv-ledger-label">Khả dụng cho các chu kỳ tiếp theo</span>
+              <span className="sv-ledger-label">
+                Khả dụng cho các chu kỳ tiếp theo
+                {depositValid ? ` (đủ ~${subscribeCoveredCycles} kỳ)` : ""}
+              </span>
               <span className="sv-ledger-value">
                 {subscribeDisplay.availableFormatted} tADA
               </span>
@@ -355,7 +453,12 @@ export function SubscriberPortal({
                 <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
               )
             }
-            isDisabled={!canSignLive || !depositValid || oracleLocked}
+            isDisabled={
+              !canSignLive ||
+              !depositValid ||
+              subscribeInsufficientWallet ||
+              oracleLocked
+            }
             isLoading={oracleLocked}
           />
 
@@ -366,6 +469,65 @@ export function SubscriberPortal({
           ) : null}
 
           <details className="sv-tech-details">
+            <summary>Quy tắc gói, Hạng hội viên & Ví Preprod</summary>
+            <div className="sv-tech-details-body">
+              <p>
+                <strong>Chu kỳ thanh toán:</strong> {cycleDurationLabel} mỗi kỳ.
+                Chu kỳ 1 được trả ngay khi đăng ký; các kỳ sau được trừ từ phần
+                số dư khả dụng (không đụng vào min-UTxO).
+              </p>
+              <table className="sv-rules-table">
+                <thead>
+                  <tr>
+                    <th>Hạng</th>
+                    <th>Kỳ thanh toán</th>
+                    <th>Giảm giá</th>
+                    <th className="num">Phí / kỳ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Bronze</td>
+                    <td>Kỳ 1 – 2</td>
+                    <td>0%</td>
+                    <td className="num">{formatAda(baseFeeLovelace)} tADA</td>
+                  </tr>
+                  <tr>
+                    <td>Silver</td>
+                    <td>Kỳ 3 – 5</td>
+                    <td>-10%</td>
+                    <td className="num">{formatAda(silverFeeLovelace)} tADA</td>
+                  </tr>
+                  <tr>
+                    <td>Gold</td>
+                    <td>Từ kỳ 6+</td>
+                    <td>-20%</td>
+                    <td className="num">{formatAda(goldFeeLovelace)} tADA</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p>
+                <strong>Thu trễ:</strong> Hệ thống chỉ thu đúng 1 chu kỳ tại lúc
+                xác nhận (không truy thu kỳ bỏ lỡ) và dời hạn kế tiếp thành thời
+                điểm thu + {cycleDurationLabel}.
+              </p>
+              <p>
+                <strong>Cần ví Preprod:</strong> Đảm bảo ví có Collateral (&gt;= 5
+                tADA thuần ADA). Chưa có tADA thử nghiệm? Lấy miễn phí tại{" "}
+                <a
+                  className="sv-link"
+                  href="https://docs.cardano.org/cardano-testnets/tools/faucet/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Cardano Preprod Faucet
+                </a>
+                .
+              </p>
+            </div>
+          </details>
+
+          <details className="sv-tech-details">
             <summary>Chi tiết kỹ thuật</summary>
             <div className="sv-tech-details-body">
               <p>
@@ -374,12 +536,6 @@ export function SubscriberPortal({
                 được khóa cùng inline datum trong Vault để lưu hạng và lịch thu
                 phí; <strong>User NFT (222)</strong> được gửi về ví của bạn để
                 chứng minh quyền sở hữu.
-              </p>
-              <p>
-                Phí chu kỳ 1 ({formatAda(baseFeeLovelace)} tADA) được chuyển
-                thẳng tới Provider ngay khi đăng ký. Phần tiền cọc ở lại Vault
-                bao gồm cả <strong>min-UTxO</strong> giữ kèm NFT (100), thay đổi
-                nhẹ theo kích thước datum và được hoàn lại khi hủy gói.
               </p>
             </div>
           </details>
@@ -419,7 +575,7 @@ export function SubscriberPortal({
         <Banner
           status="info"
           title="Đang xem thẻ minh họa"
-          description="Các nút nạp tiền và hủy gói sẽ tự bật khi kết nối ví Preprod đã deploy ở Chặng 4."
+          description="Các nút nạp tiền và hủy gói sẽ tự bật khi kết nối ví trên mạng Preprod trực tiếp."
           collapsible={false}
         />
       ) : null}
@@ -454,11 +610,40 @@ export function SubscriberPortal({
             const isLocked = lockedVaultKeys.has(vault.utxoKey.toLowerCase());
             const isTopUpOpen = expandedTopUpKey === vault.utxoKey;
             const currentTopUpInput = topUpAmounts[vault.utxoKey] ?? "10";
-            const parsedTopUp = parseAdaToLovelace(currentTopUpInput);
+            const topUpParsed = parseAdaInput(currentTopUpInput);
+            const parsedTopUp = topUpParsed.value;
+            const topUpInsufficientWallet =
+              Boolean(address) &&
+              parsedTopUp !== null &&
+              parsedTopUp > walletLovelace;
+            const isTopUpTouched = Boolean(topUpTouched[vault.utxoKey]);
+            const topUpError = topUpParsed.error
+              ? topUpParsed.error
+              : isTopUpTouched && !currentTopUpInput.trim()
+                ? "Nhập số tADA cần nạp thêm (ví dụ: 10)."
+                : topUpInsufficientWallet
+                  ? `Số dư ví không đủ (${formatAda(walletLovelace)} tADA).`
+                  : null;
             const vaultDisplay = computeVaultDisplayAmounts(
               vault.balanceLovelace,
               vault.classification.minUtxoLovelace,
+              true,
             );
+            const shortfallCeilText = formatAdaCeil(
+              vault.classification.shortfallLovelace,
+            );
+            const postTopUpDisplay =
+              parsedTopUp !== null
+                ? computeVaultDisplayAmounts(
+                    BigInt(vault.balanceLovelace) + parsedTopUp,
+                    vault.classification.minUtxoLovelace,
+                    true,
+                  )
+                : null;
+            const postTopUpCoversDue =
+              parsedTopUp !== null &&
+              BigInt(vault.balanceLovelace) + parsedTopUp >=
+                BigInt(vault.classification.requiredBalanceLovelace);
             const [utxoTxHash, utxoOutIdx] = vault.utxoKey.split("#");
 
             return (
@@ -555,7 +740,7 @@ export function SubscriberPortal({
                       <div className="sv-metric-sub">
                         {vault.classification.shortfallLovelace !== "0" &&
                         live.status === "due_insufficient"
-                          ? `Thiếu ${formatAda(vault.classification.shortfallLovelace)} tADA`
+                          ? `Thiếu ${shortfallCeilText} tADA`
                           : `Kỳ ${vault.classification.nextCycle}: ${vault.classification.nextTier}`}
                       </div>
                     </div>
@@ -605,8 +790,38 @@ export function SubscriberPortal({
                   </Stack>
 
                   {isTopUpOpen ? (
-                    <div className="sv-inline-topup">
+                    <form
+                      className="sv-inline-topup"
+                      noValidate
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleTopUp(vault, currentTopUpInput);
+                      }}
+                    >
                       <div className="sv-chip-row" aria-label="Mức nạp thêm nhanh">
+                        {live.status === "due_insufficient" &&
+                        vault.classification.shortfallLovelace !== "0" ? (
+                          <button
+                            type="button"
+                            className="sv-chip"
+                            aria-pressed={
+                              currentTopUpInput.trim() === shortfallCeilText
+                            }
+                            disabled={isLocked}
+                            onClick={() => {
+                              setTopUpAmounts((prev) => ({
+                                ...prev,
+                                [vault.utxoKey]: shortfallCeilText,
+                              }));
+                              setTopUpTouched((prev) => ({
+                                ...prev,
+                                [vault.utxoKey]: true,
+                              }));
+                            }}
+                          >
+                            Bù đủ (+{shortfallCeilText} tADA)
+                          </button>
+                        ) : null}
                         {TOPUP_PRESETS.map((preset) => (
                           <button
                             key={preset}
@@ -614,12 +829,16 @@ export function SubscriberPortal({
                             className="sv-chip"
                             aria-pressed={currentTopUpInput.trim() === preset}
                             disabled={isLocked}
-                            onClick={() =>
+                            onClick={() => {
                               setTopUpAmounts((prev) => ({
                                 ...prev,
                                 [vault.utxoKey]: preset,
-                              }))
-                            }
+                              }));
+                              setTopUpTouched((prev) => ({
+                                ...prev,
+                                [vault.utxoKey]: true,
+                              }));
+                            }}
                           >
                             +{preset} tADA
                           </button>
@@ -628,11 +847,12 @@ export function SubscriberPortal({
                       <Stack
                         direction="horizontal"
                         gap={2}
-                        align="end"
+                        align="start"
                         wrap="wrap"
                       >
-                        <div style={{ flex: "1 1 160px" }}>
+                        <div style={{ flex: "1 1 180px" }}>
                           <TextInput
+                            ref={topUpInputRef}
                             label="Số tADA nạp thêm"
                             value={currentTopUpInput}
                             onChange={(val) =>
@@ -641,26 +861,78 @@ export function SubscriberPortal({
                                 [vault.utxoKey]: val,
                               }))
                             }
+                            onBlur={() =>
+                              setTopUpTouched((prev) => ({
+                                ...prev,
+                                [vault.utxoKey]: true,
+                              }))
+                            }
                             inputMode="decimal"
                             isDisabled={isLocked}
+                            status={
+                              topUpError
+                                ? { type: "error", message: topUpError }
+                                : undefined
+                            }
                           />
                         </div>
-                        <Button
-                          label={
-                            isLocked
-                              ? "Đang khóa..."
-                              : "Xác nhận nạp thêm"
-                          }
-                          variant="primary"
-                          size="md"
-                          isDisabled={!canSignLive || !parsedTopUp || isLocked}
-                          isLoading={isLocked}
-                          onClick={() =>
-                            void handleTopUp(vault, currentTopUpInput)
-                          }
-                        />
+                        <div className="sv-lookup-submit">
+                          <Button
+                            type="submit"
+                            label={
+                              isLocked
+                                ? "Đang khóa..."
+                                : "Xác nhận nạp thêm"
+                            }
+                            variant="primary"
+                            size="md"
+                            isDisabled={
+                              !canSignLive ||
+                              !parsedTopUp ||
+                              topUpInsufficientWallet ||
+                              isLocked
+                            }
+                            isLoading={isLocked}
+                          />
+                        </div>
                       </Stack>
-                    </div>
+
+                      {topUpParsed.usedCommaDecimal &&
+                      parsedTopUp !== null &&
+                      !topUpError ? (
+                        <p className="sv-field-hint tabular">
+                          Đang hiểu dấu phẩy là phần thập phân:{" "}
+                          <strong>
+                            {formatAda(parsedTopUp, 6).replace(/\.?0+$/, "")}{" "}
+                            tADA
+                          </strong>
+                          .
+                        </p>
+                      ) : null}
+
+                      {postTopUpDisplay ? (
+                        <p className="sv-topup-preview tabular">
+                          Số dư sau khi nạp:{" "}
+                          <strong>{postTopUpDisplay.totalFormatted} tADA</strong>{" "}
+                          (khả dụng {postTopUpDisplay.availableFormatted} tADA)
+                          {live.status === "due_insufficient"
+                            ? postTopUpCoversDue
+                              ? " — đủ để thu kỳ tới."
+                              : " — vẫn chưa đủ cho kỳ tới."
+                            : ""}
+                        </p>
+                      ) : null}
+
+                      {topUpBaseBlockReason ? (
+                        <Text type="supporting" color="secondary">
+                          {topUpBaseBlockReason}
+                        </Text>
+                      ) : null}
+                    </form>
+                  ) : !canSignLive && !isLocked && address && !collateral ? (
+                    <Text type="supporting" color="secondary">
+                      Cần thiết lập Collateral (&gt;= 5 tADA) trước khi hủy gói.
+                    </Text>
                   ) : null}
 
                   <details className="sv-tech-details">
@@ -771,14 +1043,25 @@ export function SubscriberPortal({
                 size="md"
                 icon={<ArrowUpRight size={15} strokeWidth={1.75} aria-hidden="true" />}
                 isDisabled={
-                  !lookedUpVault || !parsedLookupTopUp || isLookedUpLocked
+                  !lookedUpVault ||
+                  !parsedLookupTopUp ||
+                  lookupInsufficientWallet ||
+                  isLookedUpLocked
                 }
                 isLoading={isLookedUpLocked}
                 onClick={() => {
-                  if (!lookedUpVault || !parsedLookupTopUp) return;
+                  setLookupTouched(true);
+                  setLookupAmountTouched(true);
+                  if (
+                    !lookedUpVault ||
+                    !parsedLookupTopUp ||
+                    lookupInsufficientWallet
+                  ) {
+                    return;
+                  }
                   if (!canSignLive) {
                     setLookupSubmitHint(
-                      subscribeBlockReason ??
+                      lookupBaseBlockReason ??
                         "Kết nối ví Preprod đã cấu hình để ký giao dịch nạp hộ.",
                     );
                     return;
@@ -790,12 +1073,25 @@ export function SubscriberPortal({
             </div>
           </div>
 
+          {lookupAmountParsed.usedCommaDecimal &&
+          parsedLookupTopUp !== null &&
+          !lookupAmountError ? (
+            <p className="sv-field-hint tabular">
+              Đang hiểu dấu phẩy là phần thập phân:{" "}
+              <strong>
+                {formatAda(parsedLookupTopUp, 6).replace(/\.?0+$/, "")} tADA
+              </strong>
+              .
+            </p>
+          ) : null}
+
           {lookedUpVault
             ? (() => {
                 const live = evaluateVaultStatusAt(lookedUpVault, nowMs);
                 const previewDisplay = computeVaultDisplayAmounts(
                   lookedUpVault.balanceLovelace,
                   lookedUpVault.classification.minUtxoLovelace,
+                  true,
                 );
                 return (
                   <div className="sv-lookup-preview" aria-live="polite">
@@ -825,7 +1121,9 @@ export function SubscriberPortal({
                         style={{ color: "var(--color-text-error)", fontWeight: 500 }}
                       >
                         Cần nạp thêm tối thiểu{" "}
-                        {formatAda(lookedUpVault.classification.shortfallLovelace)}{" "}
+                        {formatAdaCeil(
+                          lookedUpVault.classification.shortfallLovelace,
+                        )}{" "}
                         tADA để thu được kỳ {lookedUpVault.classification.nextCycle}.
                       </p>
                     ) : null}
