@@ -8,6 +8,7 @@ Cardano Preprod workspace for Web3 Subscription Vault (Aiken Plutus V3, MeshJS, 
 |---|---|
 | `_shared/` | Factory: fixed protocol rules, security invariants, and UX contract |
 | `_tools/` | Workspace scripts; `links.py` verifies all relative links and contract inputs |
+| [`PRODUCT.md`](PRODUCT.md) | Product audience, scope, brand, voice, and WCAG 2.2 AA constraints |
 | `01_onchain/` | Stage 1: Aiken (Plutus V3) validators, unit/fuzz tests, `output/plutus.json` |
 | `02_offchain/` | Stage 2: MeshJS/TypeScript builders, `min-UTxO` logic, `output/deployment.preprod.json` |
 | `03_frontend/` | Stage 3: Next.js + Astryx (neutral theme) Subscriber Portal & Provider Dashboard |

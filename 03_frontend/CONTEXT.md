@@ -8,6 +8,7 @@ One job: build the Subscriber Portal and Provider Dashboard UX in Next.js using 
 - Code dependency (linked package @aiken-subscription/offchain): `../02_offchain/`
 - Reference (every run): `../_shared/ux-contract.md`
 - Reference (every run): `../_shared/protocol-spec.md`
+- Reference (every run): `../PRODUCT.md`
 
 Do NOT load: `../01_onchain/` or `../04_preprod-proofs/`.
 
