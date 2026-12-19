@@ -1,5 +1,6 @@
 use cardano/address.{Address, Script, from_script}
 use cardano/assets.{add, from_lovelace}
+use cardano/certificate.{RegisterCredential}
 use cardano/transaction.{Transaction}
 use mocktail.{
   complete, invalid_before, invalid_hereafter, mint, mock_policy_id,
@@ -1018,6 +1019,42 @@ test test_attack_cancel_wrong_index_user_nft_fails() fail {
     Some(datum),
     Cancel,
     v_ref,
+    tx,
+  )
+}
+
+test test_publish_register_credential_by_provider_succeeds() {
+  let tx =
+    mocktail_tx()
+      |> required_signer_hash(True, provider_pkh)
+      |> complete()
+
+  subscription_vault.subscription_vault.publish(
+    provider_addr,
+    cycle_ms,
+    base_fee,
+    oracle_policy,
+    oracle_addr,
+    Void,
+    RegisterCredential { credential: Script(vault_policy), deposit: Never },
+    tx,
+  )
+}
+
+test test_attack_publish_without_provider_signature_fails() fail {
+  let tx =
+    mocktail_tx()
+      |> required_signer_hash(True, attacker_pkh)
+      |> complete()
+
+  subscription_vault.subscription_vault.publish(
+    provider_addr,
+    cycle_ms,
+    base_fee,
+    oracle_policy,
+    oracle_addr,
+    Void,
+    RegisterCredential { credential: Script(vault_policy), deposit: Never },
     tx,
   )
 }

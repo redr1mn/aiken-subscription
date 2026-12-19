@@ -4,6 +4,7 @@ use aiken/collection/pairs
 use aiken/primitive/bytearray
 use cardano/address.{Address, Credential, Script}
 use cardano/assets.{PolicyId, lovelace_of, quantity_of, tokens}
+use cardano/certificate.{Certificate, RegisterCredential}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction, find_input,
 }
@@ -62,9 +63,9 @@ fn validate_batch_pairs(
   }
 }
 
-/// Multi-purpose Subscription Vault validator (`mint` + `spend` + `withdraw`).
-/// All three handlers share the same ScriptHash, enabling a single Reference Script UTxO
-/// and zero-overhead Withdraw-Zero delegation for Batch Collect.
+/// Multi-purpose Subscription Vault validator (`mint` + `spend` + `withdraw` + `publish`).
+/// All four handlers share the same ScriptHash, enabling a single Reference Script UTxO,
+/// zero-overhead Withdraw-Zero delegation for Batch Collect, and Conway stake registration.
 validator subscription_vault(
   provider: Address,
   cycle_duration: Int,
@@ -261,6 +262,14 @@ validator subscription_vault(
       is_provider_paid(inputs, outputs, tx_fee, provider, total_fee)
 
     is_provider_signed? && has_vaults? && is_paid?
+  }
+
+  publish(_redeemer: Data, cert: Certificate, tx: Transaction) {
+    when cert is {
+      RegisterCredential { .. } ->
+        is_signed_by_address(tx.extra_signatories, provider)
+      _ -> False
+    }
   }
 
   else(_) {
