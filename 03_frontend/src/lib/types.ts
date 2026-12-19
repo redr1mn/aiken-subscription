@@ -64,6 +64,7 @@ export interface SerializedVaultRecord {
 
 export interface SerializedOracleState {
   nextIndex: number;
+  nextMinUtxoLovelace: string;
   lovelace: string;
   utxo: UTxO;
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  calculateMinVaultUtxoLovelace,
   createBlockfrostProvider,
   fetchAllVaults,
   fetchOracleState,
@@ -72,6 +73,11 @@ export async function GET() {
       deployment: env.deployment,
       oracle: {
         nextIndex: oracle.nextIndex,
+        nextMinUtxoLovelace: calculateMinVaultUtxoLovelace({
+          memberIndex: oracle.nextIndex,
+          paidCycles: 1,
+          nextBilling: nowMs + cycleDurationMs,
+        }).toString(),
         lovelace: oracle.lovelace.toString(),
         utxo: oracle.utxo,
       },

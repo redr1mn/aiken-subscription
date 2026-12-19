@@ -241,12 +241,6 @@ export function formatShortTimestamp(ms: number): string {
   }).format(new Date(ms));
 }
 
-export function estimateSubscribeMinUtxoLovelace(memberIndex: number): bigint {
-  // Matches Babbage formula in 02_offchain/src/minUtxo.ts (~1.83 ADA + tiny index variance)
-  const indexBonus = memberIndex >= 100 ? 10_000n : 0n;
-  return 1_835_000n + indexBonus;
-}
-
 export function getTxActionLabel(
   kind: TxActionType,
   isThirdParty?: boolean,

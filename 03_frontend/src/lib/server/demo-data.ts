@@ -1,6 +1,7 @@
 import {
   BASE_FEE_LOVELACE,
   CYCLE_DURATION_MS,
+  calculateMinVaultUtxoLovelace,
   classifyVault,
   getTierName,
 } from "@aiken-subscription/offchain";
@@ -176,6 +177,11 @@ export function buildDemoChainState(reason: string): ChainStateResponse {
     deployment: DEMO_DEPLOYMENT,
     oracle: {
       nextIndex: 6,
+      nextMinUtxoLovelace: calculateMinVaultUtxoLovelace({
+        memberIndex: 6,
+        paidCycles: 1,
+        nextBilling: nowMs + CYCLE_DURATION_MS,
+      }).toString(),
       lovelace: "2000000",
       utxo: {
         input: { txHash: oracleTxHash, outputIndex: 0 },

@@ -25,7 +25,6 @@ import { useTxTracker } from "@/hooks/use-tx-tracker";
 import { useWallet } from "@/hooks/use-wallet";
 import {
   computeVaultDisplayAmounts,
-  estimateSubscribeMinUtxoLovelace,
   evaluateVaultStatusAt,
   formatAda,
   formatAdaCeil,
@@ -78,9 +77,7 @@ export function SubscriberPortal({
 
   const isLive = chain.mode === "live";
   const baseFeeLovelace = BigInt(chain.deployment.baseFeeLovelace);
-  const minSubscribeDeposit = estimateSubscribeMinUtxoLovelace(
-    chain.oracle.nextIndex,
-  );
+  const minSubscribeDeposit = BigInt(chain.oracle.nextMinUtxoLovelace);
 
   // Subscribe form state
   const [depositInput, setDepositInput] = useState("25");
