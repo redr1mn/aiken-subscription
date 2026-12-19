@@ -52,12 +52,16 @@ export interface VaultDisplayAmounts {
 
 /**
  * Derive total, min-UTxO, and available ADA display strings from the same
- * lovelace source using identical 2-decimal floor truncation so displayed
- * values always satisfy: total - minUtxo === available (no 0.01 drift).
+ * lovelace source using identical 2-decimal steps so displayed values always
+ * satisfy: total - minUtxo === available (no 0.01 drift).
+ * Set `roundMinUp = true` when guarding minimum deposits or spendable amounts
+ * so displayed min-UTxO matches ceil-rounded validation messages and never
+ * overstates spendable ADA.
  */
 export function computeVaultDisplayAmounts(
   totalLovelace: string | bigint,
   minUtxoLovelace: string | bigint,
+  roundMinUp = false,
 ): VaultDisplayAmounts {
   const rawTotal =
     typeof totalLovelace === "bigint" ? totalLovelace : BigInt(totalLovelace || "0");
@@ -69,7 +73,9 @@ export function computeVaultDisplayAmounts(
   const minUtxo = rawMinUtxo > 0n ? rawMinUtxo : 0n;
 
   const totalCents = total / CENT_LOVELACE;
-  const minUtxoCents = minUtxo / CENT_LOVELACE;
+  const minUtxoCents = roundMinUp
+    ? (minUtxo + CENT_LOVELACE - 1n) / CENT_LOVELACE
+    : minUtxo / CENT_LOVELACE;
   const availableCents =
     total > minUtxo && totalCents > minUtxoCents ? totalCents - minUtxoCents : 0n;
 
@@ -104,14 +110,126 @@ export function formatAda(lovelaceInput: string | bigint, decimals = 2): string 
   return `${negative ? "-" : ""}${whole.toLocaleString("en-US")}.${fracSlice}`;
 }
 
-export function parseAdaToLovelace(input: string): bigint | null {
-  const trimmed = input.trim().replace(/,/g, "");
-  if (!trimmed) return null;
-  if (!/^\d+(\.\d{1,6})?$/.test(trimmed)) return null;
-  const [wholePart, fracPart = ""] = trimmed.split(".");
+export interface ParsedAdaResult {
+  value: bigint | null;
+  error: string | null;
+  usedCommaDecimal?: boolean;
+}
+
+/**
+ * Safely parse user-entered tADA amounts without stripping Vietnamese decimal commas.
+ * - Accepts dot decimals (e.g. "1.5", "25").
+ * - Accepts an unambiguous single comma decimal (e.g. "1,5", "10,25", "0,500")
+ *   and flags `usedCommaDecimal` so the UI can confirm the interpreted value.
+ * - Rejects mixed separators ("1,000.50"), multiple separators ("1,000,000"),
+ *   or ambiguous thousands/decimal commas ("1,000") instead of silently multiplying by 10.
+ */
+export function parseAdaInput(input: string): ParsedAdaResult {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return { value: null, error: null };
+  }
+
+  if (!/^[\d.,-]+$/.test(trimmed)) {
+    return {
+      value: null,
+      error: "Chỉ nhập số và dấu chấm (.) cho phần thập phân, ví dụ 10.5.",
+    };
+  }
+
+  if (trimmed.startsWith("-")) {
+    return {
+      value: null,
+      error: "Số tADA phải lớn hơn 0.",
+    };
+  }
+
+  if (trimmed.includes("-")) {
+    return {
+      value: null,
+      error: "Định dạng số tADA không hợp lệ (ví dụ: 10 hoặc 1.5).",
+    };
+  }
+
+  const hasDot = trimmed.includes(".");
+  const hasComma = trimmed.includes(",");
+
+  if (hasDot && hasComma) {
+    return {
+      value: null,
+      error:
+        "Không trộn dấu phẩy (,) và dấu chấm (.). Vui lòng bỏ dấu phân cách hàng nghìn và dùng dấu chấm (.) cho phần thập phân, ví dụ 1000.5.",
+    };
+  }
+
+  let normalized = trimmed;
+  let usedCommaDecimal = false;
+
+  if (hasComma) {
+    const parts = trimmed.split(",");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return {
+        value: null,
+        error:
+          "Định dạng dấu phẩy không hợp lệ. Dùng dấu chấm (.) cho phần thập phân hoặc nhập liền, ví dụ 1000 hoặc 1.5.",
+      };
+    }
+    const [whole, frac] = parts;
+    if (frac.length === 3 && BigInt(whole) > 0n) {
+      return {
+        value: null,
+        error:
+          "Dấu phẩy (,) dễ nhầm giữa hàng nghìn và thập phân. Vui lòng nhập liền (1000) hoặc dùng dấu chấm (1.5).",
+      };
+    }
+    if (frac.length > 6) {
+      return {
+        value: null,
+        error: "Tối đa 6 chữ số thập phân (1 Lovelace = 0.000001 tADA).",
+      };
+    }
+    normalized = `${whole}.${frac}`;
+    usedCommaDecimal = true;
+  }
+
+  if (hasDot) {
+    const parts = trimmed.split(".");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return {
+        value: null,
+        error: "Định dạng số thập phân không hợp lệ (ví dụ: 10 hoặc 1.5).",
+      };
+    }
+    if (parts[1].length > 6) {
+      return {
+        value: null,
+        error: "Tối đa 6 chữ số thập phân (1 Lovelace = 0.000001 tADA).",
+      };
+    }
+  }
+
+  if (!/^\d+(\.\d{1,6})?$/.test(normalized)) {
+    return {
+      value: null,
+      error: "Định dạng số tADA không hợp lệ (ví dụ: 10 hoặc 1.5).",
+    };
+  }
+
+  const [wholePart, fracPart = ""] = normalized.split(".");
   const fracPadded = fracPart.padEnd(6, "0");
   const total = BigInt(wholePart) * LOVELACE_PER_ADA + BigInt(fracPadded);
-  return total > 0n ? total : null;
+  if (total <= 0n) {
+    return {
+      value: null,
+      error: "Nhập số tADA lớn hơn 0 (ví dụ: 10).",
+    };
+  }
+
+  return { value: total, error: null, usedCommaDecimal };
+}
+
+export function parseAdaToLovelace(input: string): bigint | null {
+  return parseAdaInput(input).value;
 }
 
 export function formatCountdown(ms: number): string {
@@ -229,6 +347,47 @@ export function evaluateVaultStatusAt(
     status: balance >= required ? "due_collectible" : "due_insufficient",
     msUntilDue: 0,
   };
+}
+
+export function formatCycleDuration(cycleDurationMs: number): string {
+  const minutes = Math.round(cycleDurationMs / 60_000);
+  if (minutes >= 60 && minutes % 60 === 0) {
+    return `${minutes / 60} giờ`;
+  }
+  if (minutes >= 1 && cycleDurationMs % 60_000 === 0) {
+    return `${minutes} phút`;
+  }
+  return `${Math.max(1, Math.round(cycleDurationMs / 1000))} giây`;
+}
+
+export function getCycleFeeLovelace(
+  cycleNumber: number,
+  baseFeeLovelace: bigint,
+): bigint {
+  if (cycleNumber >= 6) return (baseFeeLovelace * 80n) / 100n;
+  if (cycleNumber >= 3) return (baseFeeLovelace * 90n) / 100n;
+  return baseFeeLovelace;
+}
+
+export function estimateCoveredCycles(
+  spendableLovelace: bigint,
+  startingNextCycle: number,
+  baseFeeLovelace: bigint,
+  maxLookahead = 500,
+): number {
+  let remaining = spendableLovelace;
+  let cycle = startingNextCycle;
+  let covered = 0;
+
+  while (covered < maxLookahead) {
+    const fee = getCycleFeeLovelace(cycle, baseFeeLovelace);
+    if (remaining < fee) break;
+    remaining -= fee;
+    covered += 1;
+    cycle += 1;
+  }
+
+  return covered;
 }
 
 export function formatShortTimestamp(ms: number): string {
