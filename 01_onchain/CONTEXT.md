@@ -12,7 +12,7 @@ Do NOT load: `../_shared/ux-contract.md`, `../02_offchain/`, `../03_frontend/`, 
 1. Confirm the on-chain data structures, validators, and security checks with the learner before writing code.
 2. Implement the Aiken project inside `01_onchain/` (`aiken.toml`, `lib/`, `validators/`).
 3. Write unit tests (`vodka` / `mocktail`) covering all happy paths and every item in `../_shared/security-invariants.md`, plus `aiken/fuzz` property tests.
-4. Run `aiken check` and `aiken build` inside `01_onchain/`, then export the compiled blueprint to `output/plutus.json`.
+4. Run `aiken check` and `aiken build` inside `01_onchain/`, then copy the compiled blueprint to `output/plutus.json` (`01_onchain/plutus.json` is gitignored as the default compiler output; `output/plutus.json` is the canonical tracked artifact).
 
 ## Outputs
 - `plutus.json` -> `output/`

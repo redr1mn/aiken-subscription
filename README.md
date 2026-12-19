@@ -57,6 +57,7 @@ Các lệnh kiểm tra và chạy dự án:
 cd 01_onchain
 aiken check
 aiken build
+cp plutus.json output/plutus.json
 
 # 2. Cài đặt, cấu hình biến môi trường (tùy chọn deploy/script) và chạy kiểm thử off-chain (16/16 tests)
 cd ../02_offchain

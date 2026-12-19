@@ -5,10 +5,13 @@ One job: build the Subscriber Portal and Provider Dashboard UX in Next.js using 
 ## Inputs
 - Working (this run): `../02_offchain/output/deployment.preprod.json`
 - Working (this run): `../02_offchain/output/check.md`
+- Code dependency (linked package @aiken-subscription/offchain): `../02_offchain/`
 - Reference (every run): `../_shared/ux-contract.md`
 - Reference (every run): `../_shared/protocol-spec.md`
 
 Do NOT load: `../01_onchain/` or `../04_preprod-proofs/`.
+
+Note: `03_frontend/AGENTS.md` is auto-generated and refreshed by `next dev`; it is intentionally kept as-is instead of replaced with a one-line pointer to root `AGENTS.md`.
 
 ## Process
 1. Verify `../02_offchain/output/check.md` starts with `pass`; stop if missing or failing.
