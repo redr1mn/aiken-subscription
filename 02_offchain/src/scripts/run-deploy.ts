@@ -61,7 +61,12 @@ async function main() {
     throw new Error("Ví Provider cần có UTxO ADA và Collateral >= 5 tADA trên Preprod.");
   }
 
-  const seedUtxo = utxos[0];
+  const seedUtxo =
+    utxos.find(
+      (u) =>
+        u.input.txHash !== collateral.input.txHash ||
+        u.input.outputIndex !== collateral.input.outputIndex,
+    ) ?? utxos[0];
   console.log("1. Khởi tạo Oracle NFT từ UTxO:", seedUtxo.input);
 
   const txBuilder1 = createTxBuilder(provider);
@@ -74,13 +79,18 @@ async function main() {
     collateral,
   });
 
-  const signed1 = await wallet.signTx(initTxHex);
+  const signed1 = await wallet.signTx(initTxHex, true);
   const initTxHash = await wallet.submitTx(signed1);
   console.log("   Oracle Init TxHash:", initTxHash);
   await waitForTxConfirmation(provider, initTxHash);
 
   console.log("2. Triển khai Reference Scripts & Đăng ký Stake Credential...");
   const utxos2 = await wallet.getUtxos();
+  const collaterals2 = await wallet.getCollateral();
+  const collateral2 = collaterals2[0];
+  if (!collateral2) {
+    throw new Error("Ví Provider thiếu Collateral >= 5 tADA cho bước đăng ký Stake Script.");
+  }
   const txBuilder2 = createTxBuilder(provider);
   const { txHex: deployTxHex } = await buildDeployRefScriptsAndStakeTx({
     txBuilder: txBuilder2,
@@ -89,9 +99,10 @@ async function main() {
     refHolderAddress: walletAddress,
     walletAddress,
     utxos: utxos2,
+    collateral: collateral2,
   });
 
-  const signed2 = await wallet.signTx(deployTxHex);
+  const signed2 = await wallet.signTx(deployTxHex, true);
   const deployTxHash = await wallet.submitTx(signed2);
   console.log("   Deploy RefScripts + Stake Reg TxHash:", deployTxHash);
   await waitForTxConfirmation(provider, deployTxHash);

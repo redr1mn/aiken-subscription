@@ -1,0 +1,23 @@
+{
+  "network": "preprod",
+  "providerAddress": "addr_test1qr9cedm02dlmuss0kh65vpsws7ts2lhm3etc3ge7suhumfs8dw8f8slhtycgqtvx5yqm8jq0dy83lcdssf9cmfyhv7hqrjj43m",
+  "cycleDurationMs": 600000,
+  "baseFeeLovelace": "10000000",
+  "oraclePolicyId": "36439c4e59314a021b0c0707498f9f6a2161fd20e4c37baaebb0d9df",
+  "oracleTokenUnit": "36439c4e59314a021b0c0707498f9f6a2161fd20e4c37baaebb0d9df5355425f4f5241434c45",
+  "oracleAddress": "addr_test1wpt3wczwdfrdj8u7jeggl6a35xl5736x43r8cmdqk3mwszcj6rwxk",
+  "oracleScriptHash": "5717604e6a46d91f9e96508febb1a1bf4f4746ac467c6da0b476e80b",
+  "vaultPolicyId": "f4ddfe34dd817c966c9fb3606cf3cca1a1d73cf52e451cffac4bb4fc",
+  "vaultAddress": "addr_test1wr6dml35mkqhe9nvn7ekqm8nejs6r4eu75hy288l439mflqnmdwhn",
+  "vaultRewardAddress": "stake_test17r6dml35mkqhe9nvn7ekqm8nejs6r4eu75hy288l439mflqnnnkqe",
+  "oracleRefScriptUtxo": {
+    "txHash": "dae482013ade409d0d7362ad542f1a7b1e098a97c3ea5e1eec6332269d88cc26",
+    "outputIndex": 0
+  },
+  "vaultRefScriptUtxo": {
+    "txHash": "dae482013ade409d0d7362ad542f1a7b1e098a97c3ea5e1eec6332269d88cc26",
+    "outputIndex": 1
+  },
+  "stakeRegisteredTxHash": "dae482013ade409d0d7362ad542f1a7b1e098a97c3ea5e1eec6332269d88cc26",
+  "deployedAt": "2026-12-19T05:45:07.555Z"
+}

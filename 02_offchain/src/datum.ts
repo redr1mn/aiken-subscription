@@ -195,3 +195,4 @@ export const REDEEMER_VAULT_SPEND_BATCH_CHARGE = mConStr2([]);
 export const REDEEMER_VAULT_SPEND_CANCEL = mConStr3([]);
 
 export const REDEEMER_VAULT_WITHDRAW_BATCH = mConStr0([]);
+export const REDEEMER_VAULT_PUBLISH_REGISTER = mConStr0([]);
