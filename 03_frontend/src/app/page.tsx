@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw, Repeat, Users, LayoutDashboard } from "lucide-react";
+import { RefreshCw, Users, LayoutDashboard } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -99,9 +99,14 @@ export default function HomePage() {
       <header className="sv-topbar">
         <div className="sv-topbar-inner">
           <div className="sv-brand">
-            <span className="sv-brand-mark" aria-hidden="true">
-              <Repeat size={16} strokeWidth={2} />
-            </span>
+            <img
+              src="/aikenvault.svg"
+              alt=""
+              width={28}
+              height={32}
+              className="sv-brand-logo"
+              aria-hidden="true"
+            />
             <h1 className="sv-brand-title">Aiken Subscription Vault</h1>
             <Badge
               variant={chain?.mode === "live" ? "success" : "neutral"}

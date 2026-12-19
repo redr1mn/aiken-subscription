@@ -106,16 +106,12 @@
     min-width: 0;
   }
 
-  .sv-brand-mark {
-    width: 32px;
+  .sv-brand-logo {
+    width: 28px;
     height: 32px;
-    border-radius: 8px;
-    background: var(--color-background-inverted);
-    color: var(--color-on-accent);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: block;
     flex-shrink: 0;
+    object-fit: contain;
   }
 
   .sv-brand-title {
@@ -314,6 +310,13 @@
     align-items: center;
     gap: 0.25rem;
     flex-wrap: wrap;
+  }
+
+  .sv-inline-tail {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    white-space: nowrap;
   }
 
   /* Red-outline destructive action button */
