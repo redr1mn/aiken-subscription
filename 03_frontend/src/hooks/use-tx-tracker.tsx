@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useWallet } from "@/hooks/use-wallet";
 import type {
   FriendlyErrorPayload,
   TxActionType,
@@ -67,7 +68,7 @@ export interface TxTrackerContextValue {
   oracleLocked: boolean;
   announcement: string;
   runTransaction: (options: RunTxOptions) => Promise<boolean>;
-  clearHistory: () => void;
+  clearHistory: (targetWalletKey?: string | null) => void;
 }
 
 const TxTrackerContext = createContext<TxTrackerContextValue | null>(null);
@@ -117,6 +118,7 @@ function wait(ms: number): Promise<void> {
 }
 
 export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
+  const { walletKey } = useWallet();
   const [items, setItems] = useState<TxTrackerItem[]>([]);
   const [announcement, setAnnouncement] = useState("");
   const activeVaultLocksRef = useRef<Set<string>>(new Set());
@@ -285,6 +287,7 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
         memberDisplay: options.memberDisplay,
         amountLovelace: options.amountLovelace,
         amountSign: options.amountSign,
+        walletKey: walletKey ?? undefined,
       };
       setItems((prev) => [newItem, ...prev.slice(0, MAX_HISTORY_ITEMS - 1)]);
       setAnnouncement(`${options.label}: đang dựng giao dịch.`);
@@ -429,11 +432,19 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [acquireLocks, releaseLocks, updateItem],
+    [acquireLocks, releaseLocks, updateItem, walletKey],
   );
 
-  const clearHistory = useCallback(() => {
-    setItems((prev) => prev.filter((item) => isInFlightPhase(item.phase)));
+  const clearHistory = useCallback((targetWalletKey?: string | null) => {
+    setItems((prev) =>
+      prev.filter((item) => {
+        if (isInFlightPhase(item.phase)) return true;
+        if (targetWalletKey) {
+          return item.walletKey !== targetWalletKey;
+        }
+        return false;
+      }),
+    );
     setAnnouncement("Đã xóa lịch sử giao dịch cục bộ trên trình duyệt.");
   }, []);
 

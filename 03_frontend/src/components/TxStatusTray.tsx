@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -16,6 +16,7 @@ import { Stack } from "@astryxdesign/core/Stack";
 import { Step, Stepper } from "@astryxdesign/core/Stepper";
 import { Text } from "@astryxdesign/core/Text";
 import { useTxTracker } from "@/hooks/use-tx-tracker";
+import { useWallet } from "@/hooks/use-wallet";
 import {
   cardanoscanTxUrl,
   formatElapsed,
@@ -32,6 +33,15 @@ const STEP_LABELS = [
   "Chờ Preprod",
   "Đã xác nhận",
 ] as const;
+
+function isInFlightPhase(phase: TxTrackerItem["phase"]): boolean {
+  return (
+    phase === "building" ||
+    phase === "signing" ||
+    phase === "submitting" ||
+    phase === "confirming"
+  );
+}
 
 function getActiveStepIndex(item: TxTrackerItem): number {
   switch (item.phase) {
@@ -148,33 +158,54 @@ function TxProgressStepper({ item }: { item: TxTrackerItem }) {
 }
 
 export function TxStatusTray({ nowMs }: { nowMs: number }) {
+  const { walletKey } = useWallet();
   const { items, announcement, clearHistory } = useTxTracker();
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
-  const latestItem = items[0] ?? null;
-  const isConfirmed = latestItem?.phase === "confirmed";
-  const isInFlight =
-    latestItem !== null &&
-    (latestItem.phase === "building" ||
-      latestItem.phase === "signing" ||
-      latestItem.phase === "submitting" ||
-      latestItem.phase === "confirming");
+  useEffect(() => {
+    if (!walletKey) {
+      setIsHistoryOpen(false);
+    }
+  }, [walletKey]);
 
-  const actionLabel = latestItem
-    ? getTxActionLabel(latestItem.kind, latestItem.isThirdParty)
+  const walletItems = useMemo(
+    () => (walletKey ? items.filter((item) => item.walletKey === walletKey) : []),
+    [items, walletKey],
+  );
+
+  const activeInFlightItem = useMemo(
+    () => items.find((item) => isInFlightPhase(item.phase)) ?? null,
+    [items],
+  );
+
+  const displayItem = activeInFlightItem ?? (walletKey ? walletItems[0] ?? null : null);
+  const isOtherWalletInFlight = Boolean(
+    activeInFlightItem &&
+      activeInFlightItem.walletKey &&
+      activeInFlightItem.walletKey !== walletKey,
+  );
+
+  const isConfirmed = displayItem?.phase === "confirmed";
+  const isInFlight =
+    displayItem !== null && isInFlightPhase(displayItem.phase);
+
+  const actionLabel = displayItem
+    ? getTxActionLabel(displayItem.kind, displayItem.isThirdParty)
     : "";
-  const amountText = latestItem
-    ? formatTxAmountDelta(latestItem.amountLovelace, latestItem.amountSign)
+  const amountText = displayItem
+    ? formatTxAmountDelta(displayItem.amountLovelace, displayItem.amountSign)
     : null;
-  const targetText = latestItem
-    ? latestItem.memberDisplay ?? latestItem.label
+  const targetText = displayItem
+    ? displayItem.memberDisplay ?? displayItem.label
     : "";
-  const elapsed = latestItem
+  const elapsed = displayItem
     ? formatElapsed(
-        latestItem.startedAtMs,
-        isInFlight ? nowMs : latestItem.updatedAtMs,
+        displayItem.startedAtMs,
+        isInFlight ? nowMs : displayItem.updatedAtMs,
       )
     : "";
+
+  const shouldShowBar = Boolean(walletKey) || Boolean(activeInFlightItem);
 
   return (
     <>
@@ -184,123 +215,132 @@ export function TxStatusTray({ nowMs }: { nowMs: number }) {
         {announcement}
       </div>
 
-      <section
-        className="sv-tx-bar"
-        role="region"
-        aria-label="Trạng thái giao dịch mới nhất"
-      >
-        <div className="sv-tx-bar-row">
-          <div className="sv-tx-bar-left">
-            {!latestItem ? (
-              <>
-                <Activity
-                  size={15}
-                  strokeWidth={1.75}
-                  className="sv-tx-idle-icon"
-                  aria-hidden="true"
-                />
-                <Text type="supporting" color="secondary">
-                  Chưa có giao dịch nào trong phiên này
-                </Text>
-              </>
-            ) : (
-              <>
-                {renderPhaseBadge(latestItem)}
-                <span className="sv-tx-summary-action">{actionLabel}</span>
-                <span className="sv-tx-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className="sv-tx-summary-target tabular">
-                  {targetText}
-                </span>
-                {amountText ? (
-                  <>
-                    <span className="sv-tx-sep" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="sv-tx-summary-amount tabular">
-                      {amountText}
-                    </span>
-                  </>
-                ) : null}
-                {!isConfirmed ? (
-                  <>
-                    <span className="sv-tx-sep" aria-hidden="true">
-                      ·
-                    </span>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      {elapsed}
-                    </Text>
-                  </>
-                ) : null}
-                {latestItem.txHash ? (
-                  <>
-                    <span className="sv-tx-sep" aria-hidden="true">
-                      ·
-                    </span>
-                    <a
-                      className="sv-link sv-tx-explorer-link"
-                      href={cardanoscanTxUrl(latestItem.txHash)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <span className="mono-data">
-                        {shortenTxHash(latestItem.txHash)}
+      {shouldShowBar ? (
+        <section
+          className="sv-tx-bar"
+          role="region"
+          aria-label="Trạng thái giao dịch mới nhất"
+        >
+          <div className="sv-tx-bar-row">
+            <div className="sv-tx-bar-left">
+              {!displayItem ? (
+                <>
+                  <Activity
+                    size={15}
+                    strokeWidth={1.75}
+                    className="sv-tx-idle-icon"
+                    aria-hidden="true"
+                  />
+                  <Text type="supporting" color="secondary">
+                    Chưa có giao dịch nào cho ví này trên trình duyệt
+                  </Text>
+                </>
+              ) : (
+                <>
+                  {renderPhaseBadge(displayItem)}
+                  {isOtherWalletInFlight ? (
+                    <Badge variant="neutral" label="Ví khác" />
+                  ) : null}
+                  <span className="sv-tx-summary-action">{actionLabel}</span>
+                  <span className="sv-tx-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="sv-tx-summary-target tabular">
+                    {targetText}
+                  </span>
+                  {amountText ? (
+                    <>
+                      <span className="sv-tx-sep" aria-hidden="true">
+                        ·
                       </span>
-                      <ExternalLink
-                        size={13}
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                    </a>
-                  </>
-                ) : null}
-              </>
-            )}
-          </div>
+                      <span className="sv-tx-summary-amount tabular">
+                        {amountText}
+                      </span>
+                    </>
+                  ) : null}
+                  {!isConfirmed ? (
+                    <>
+                      <span className="sv-tx-sep" aria-hidden="true">
+                        ·
+                      </span>
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        {elapsed}
+                      </Text>
+                    </>
+                  ) : null}
+                  {displayItem.txHash ? (
+                    <>
+                      <span className="sv-tx-sep" aria-hidden="true">
+                        ·
+                      </span>
+                      <a
+                        className="sv-link sv-tx-explorer-link"
+                        href={cardanoscanTxUrl(displayItem.txHash)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <span className="mono-data">
+                          {shortenTxHash(displayItem.txHash)}
+                        </span>
+                        <ExternalLink
+                          size={13}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      </a>
+                    </>
+                  ) : null}
+                </>
+              )}
+            </div>
 
-          <div className="sv-tx-bar-right">
-            <Button
-              label={`Lịch sử giao dịch (${items.length})`}
-              variant="secondary"
-              size="sm"
-              icon={<History size={14} strokeWidth={1.75} aria-hidden="true" />}
-              onClick={() => setIsHistoryOpen(true)}
-            />
-          </div>
-        </div>
-
-        {latestItem && !isConfirmed ? (
-          <div className="sv-tx-bar-expanded">
-            <TxProgressStepper item={latestItem} />
-
-            {latestItem.error ? (
-              <Stack gap={1}>
-                <Text type="body">{latestItem.error.message}</Text>
-                <Text type="supporting" color="secondary">
-                  Cách xử lý: {latestItem.error.recovery}
-                </Text>
-                <details className="sv-raw-details">
-                  <summary>Chi tiết kỹ thuật</summary>
-                  <pre>{latestItem.error.raw}</pre>
-                </details>
-              </Stack>
-            ) : latestItem.detail ? (
-              <Text type="supporting" color="secondary">
-                {latestItem.detail}
-              </Text>
+            {walletKey ? (
+              <div className="sv-tx-bar-right">
+                <Button
+                  label={`Lịch sử giao dịch (${walletItems.length})`}
+                  variant="secondary"
+                  size="sm"
+                  icon={<History size={14} strokeWidth={1.75} aria-hidden="true" />}
+                  onClick={() => setIsHistoryOpen(true)}
+                />
+              </div>
             ) : null}
           </div>
-        ) : null}
-      </section>
 
-      <TxHistoryDrawer
-        isOpen={isHistoryOpen}
-        onOpenChange={setIsHistoryOpen}
-        items={items}
-        onClearHistory={clearHistory}
-        renderPhaseBadge={renderPhaseBadge}
-      />
+          {displayItem && !isConfirmed ? (
+            <div className="sv-tx-bar-expanded">
+              <TxProgressStepper item={displayItem} />
+
+              {displayItem.error ? (
+                <Stack gap={1}>
+                  <Text type="body">{displayItem.error.message}</Text>
+                  <Text type="supporting" color="secondary">
+                    Cách xử lý: {displayItem.error.recovery}
+                  </Text>
+                  <details className="sv-raw-details">
+                    <summary>Chi tiết kỹ thuật</summary>
+                    <pre>{displayItem.error.raw}</pre>
+                  </details>
+                </Stack>
+              ) : displayItem.detail ? (
+                <Text type="supporting" color="secondary">
+                  {displayItem.detail}
+                </Text>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {walletKey ? (
+        <TxHistoryDrawer
+          isOpen={isHistoryOpen}
+          onOpenChange={setIsHistoryOpen}
+          items={walletItems}
+          onClearHistory={() => clearHistory(walletKey)}
+          renderPhaseBadge={renderPhaseBadge}
+        />
+      ) : null}
     </>
   );
 }

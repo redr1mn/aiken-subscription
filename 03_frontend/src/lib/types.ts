@@ -163,4 +163,5 @@ export interface TxTrackerItem {
   memberDisplay?: string;
   amountLovelace?: string;
   amountSign?: TxAmountSign;
+  walletKey?: string;
 }

@@ -16,6 +16,7 @@ export interface WalletContextValue {
   installedWallets: Wallet[];
   wallet: Wallet | null;
   address: string | null;
+  walletKey: string | null;
   networkId: number | null;
   wrongNetwork: boolean;
   lovelace: string;
@@ -56,6 +57,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [browserWallet, setBrowserWallet] = useState<BrowserWallet | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [address, setAddress] = useState<string | null>(null);
+  const [walletKey, setWalletKey] = useState<string | null>(null);
   const [networkId, setNetworkId] = useState<number | null>(null);
   const [lovelace, setLovelace] = useState<string>("0");
   const [utxos, setUtxos] = useState<UTxO[]>([]);
@@ -99,8 +101,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       walletCollateral = null;
     }
 
+    let rewardAddr: string | null = null;
+    try {
+      const rewards = await bw.getRewardAddresses();
+      rewardAddr = rewards?.[0]?.toLowerCase() ?? null;
+    } catch {
+      rewardAddr = null;
+    }
+
     setNetworkId(netId);
     setAddress(changeAddr);
+    setWalletKey(rewardAddr || changeAddr.toLowerCase());
     setUtxos(fetchedUtxos);
     setLovelace(balanceStr || "0");
     setCollateral(walletCollateral ?? pickCollateral(fetchedUtxos));
@@ -146,6 +157,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setBrowserWallet(null);
     setWallet(null);
     setAddress(null);
+    setWalletKey(null);
     setNetworkId(null);
     setLovelace("0");
     setUtxos([]);
@@ -199,6 +211,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       installedWallets,
       wallet,
       address,
+      walletKey,
       networkId,
       wrongNetwork,
       lovelace,
@@ -217,6 +230,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       installedWallets,
       wallet,
       address,
+      walletKey,
       networkId,
       wrongNetwork,
       lovelace,
