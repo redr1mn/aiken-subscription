@@ -82,20 +82,29 @@ export function CancelDialog({
             <Text type="body" color="secondary">
               Thao tác này không thể hoàn tác. Hợp đồng thông minh sẽ đốt vĩnh
               viễn cặp NFT CIP-68 và hoàn toàn bộ ADA còn nằm trong Vault về ví
-              của bạn (trừ phí mạng lưới Cardano).
+              của bạn (không truy thu các chu kỳ quá hạn, chưa trừ phí mạng lưới
+              Cardano).
             </Text>
+
+            {vault.tier === "Silver" || vault.tier === "Gold" ? (
+              <div className="sv-dialog-warning" role="note">
+                <strong>Mất vĩnh viễn ưu đãi hạng {vault.tier}:</strong> Nếu
+                đăng ký lại sau này, gói mới sẽ bắt đầu lại từ{" "}
+                <strong>Bronze (0%)</strong>.
+              </div>
+            ) : null}
 
             <div className="sv-ledger">
               <div className="sv-ledger-row">
                 <span className="sv-ledger-label">Reference NFT bị đốt (100)</span>
                 <span className="sv-ledger-value mono-data">
-                  Member #{vault.state.memberIndex}
+                  #{vault.state.memberIndex} (khóa trong Vault)
                 </span>
               </div>
               <div className="sv-ledger-row">
                 <span className="sv-ledger-label">User NFT bị đốt (222)</span>
                 <span className="sv-ledger-value mono-data">
-                  Member #{vault.state.memberIndex}
+                  #{vault.state.memberIndex} (trong ví bạn)
                 </span>
               </div>
               <div className="sv-ledger-row">
@@ -105,9 +114,9 @@ export function CancelDialog({
                 </span>
               </div>
               <div className="sv-ledger-row sv-ledger-total">
-                <span>Số ADA hoàn lại từ Vault</span>
+                <span>Số ADA hoàn lại từ Vault (chưa trừ phí mạng)</span>
                 <span className="sv-ledger-value">
-                  {formatAda(vault.balanceLovelace)} tADA
+                  ~{formatAda(vault.balanceLovelace)} tADA
                 </span>
               </div>
             </div>

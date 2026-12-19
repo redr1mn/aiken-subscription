@@ -1,19 +1,24 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw, Users, LayoutDashboard } from "lucide-react";
+import { RefreshCw, Users, LayoutDashboard, ExternalLink } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Stack } from "@astryxdesign/core/Stack";
+import { CopyButton } from "@/components/CopyButton";
 import { ProviderDashboard } from "@/components/ProviderDashboard";
 import { SubscriberPortal } from "@/components/SubscriberPortal";
 import { TxStatusTray } from "@/components/TxStatusTray";
 import { WalletMenu } from "@/components/WalletMenu";
 import { useWallet } from "@/hooks/use-wallet";
-import { formatShortTimestamp, shortenAddress } from "@/lib/format";
+import {
+  cardanoscanPolicyUrl,
+  formatShortTimestamp,
+  shortenAddress,
+} from "@/lib/format";
 import type { ChainStateResponse, FriendlyErrorPayload } from "@/lib/types";
 
 type ActiveView = "subscriber" | "provider";
@@ -23,6 +28,7 @@ export default function HomePage() {
     useWallet();
 
   const [view, setView] = useState<ActiveView>("subscriber");
+  const [autoRoutedNotice, setAutoRoutedNotice] = useState(false);
   const lastAutoRoutedAddressRef = useRef<string | null>(null);
   const urlInitializedRef = useRef(false);
   const [chain, setChain] = useState<ChainStateResponse | null>(null);
@@ -81,6 +87,9 @@ export default function HomePage() {
 
   const handleSelectView = useCallback((nextView: ActiveView) => {
     setView(nextView);
+    if (nextView === "subscriber") {
+      setAutoRoutedNotice(false);
+    }
     const url = new URL(window.location.href);
     if (nextView === "provider") {
       url.searchParams.set("view", "provider");
@@ -94,6 +103,7 @@ export default function HomePage() {
   useEffect(() => {
     if (!address) {
       lastAutoRoutedAddressRef.current = null;
+      setAutoRoutedNotice(false);
       return;
     }
     const providerAddress = chain?.deployment.providerAddress;
@@ -104,9 +114,10 @@ export default function HomePage() {
     lastAutoRoutedAddressRef.current = normalizedAddr;
 
     if (normalizedAddr === providerAddress.toLowerCase()) {
+      setAutoRoutedNotice(view !== "provider");
       handleSelectView("provider");
     }
-  }, [address, chain?.deployment.providerAddress, handleSelectView]);
+  }, [address, chain?.deployment.providerAddress, handleSelectView, view]);
 
   const handleRefreshAll = useCallback(async () => {
     await Promise.all([
@@ -256,6 +267,24 @@ export default function HomePage() {
 
         <TxStatusTray nowMs={nowMs} />
 
+        {autoRoutedNotice && view === "provider" ? (
+          <Banner
+            status="info"
+            role="status"
+            title="Đã chuyển sang Bảng Điều Khiển Provider"
+            description="Ví vừa kết nối khớp địa chỉ Provider nên hệ thống tự mở màn hình thu phí."
+            endContent={
+              <Button
+                label="Quay lại Cổng Khách Hàng"
+                variant="secondary"
+                size="sm"
+                onClick={() => handleSelectView("subscriber")}
+              />
+            }
+            collapsible={false}
+          />
+        ) : null}
+
         {loading || !chain ? (
           <Card padding={4}>
             <Stack gap={3}>
@@ -285,8 +314,22 @@ export default function HomePage() {
             Cardano Preprod Testnet — Plutus V3 & CIP-68 Dynamic Membership
           </span>
           {chain ? (
-            <span className="mono-data">
-              Vault Policy: {shortenAddress(chain.deployment.vaultPolicyId, 10, 8)}
+            <span className="sv-copy-row">
+              <a
+                className="sv-link mono-data"
+                href={cardanoscanPolicyUrl(chain.deployment.vaultPolicyId)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>
+                  Vault Policy: {shortenAddress(chain.deployment.vaultPolicyId, 10, 8)}
+                </span>
+                <ExternalLink size={12} strokeWidth={1.75} aria-hidden="true" />
+              </a>
+              <CopyButton
+                value={chain.deployment.vaultPolicyId}
+                label="Vault Policy ID"
+              />
             </span>
           ) : null}
         </div>

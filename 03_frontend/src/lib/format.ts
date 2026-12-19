@@ -248,7 +248,12 @@ export function formatCountdown(ms: number): string {
 
 export function formatElapsed(startedAtMs: number, nowMs: number): string {
   const seconds = Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
-  return `${seconds}s`;
+  if (seconds < 60) {
+    return `${seconds}s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  const remSeconds = seconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(remSeconds).padStart(2, "0")}`;
 }
 
 export function shortenAddress(addr: string, head = 12, tail = 8): string {
@@ -263,6 +268,10 @@ export function shortenTxHash(hash: string): string {
 
 export function cardanoscanTxUrl(txHash: string): string {
   return `https://preprod.cardanoscan.io/transaction/${txHash}`;
+}
+
+export function cardanoscanPolicyUrl(policyId: string): string {
+  return `https://preprod.cardanoscan.io/tokenPolicy/${policyId}`;
 }
 
 export function getTierDiscountPercent(tier: MembershipTier): number {
@@ -426,14 +435,14 @@ export function formatTxAmountDelta(
   const formatted = formatAda(amountLovelace);
   switch (amountSign) {
     case "+":
-      return `+${formatted} tADA`;
+      return `Nạp +${formatted} tADA`;
     case "-":
-      return `-${formatted} tADA`;
+      return `Chi -${formatted} tADA`;
     case "refund":
-      return `Hoàn ${formatted} tADA`;
+      return `Hoàn ~${formatted} tADA`;
     case "collect":
       return `Thu ${formatted} tADA`;
     default:
-      return `${formatted} tADA`;
+      return `Chi ${formatted} tADA`;
   }
 }

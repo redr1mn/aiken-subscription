@@ -1228,10 +1228,127 @@
     font-size: 0.875rem;
   }
 
+  .sv-copy-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .sv-copy-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--sv-ink-muted);
+    min-inline-size: 24px;
+    min-block-size: 24px;
+    padding: 0.2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background 140ms ease-out, color 140ms ease-out;
+  }
+
+  .sv-copy-btn:hover {
+    background: var(--sv-surface-subtle);
+    color: var(--sv-ink);
+  }
+
+  .sv-kpi-btn {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    border-right: 1px solid var(--sv-border);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 140ms ease-out;
+  }
+
+  .sv-kpi-btn:hover {
+    background: var(--sv-surface-subtle);
+  }
+
+  .sv-kpi-btn[aria-pressed="true"] {
+    position: relative;
+    background: color-mix(in srgb, var(--sv-accent) 6%, var(--sv-surface));
+  }
+
+  .sv-kpi-btn[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    border-block-end: 2px solid var(--sv-accent);
+  }
+
+  .sv-table-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .sv-search-input,
+  .sv-sort-select {
+    font: inherit;
+    font-size: max(0.875rem, 14px);
+    color: var(--sv-ink);
+    background: var(--sv-surface);
+    border: 1px solid var(--sv-border-strong);
+    border-radius: 8px;
+    padding: 0.35rem 0.6rem;
+    min-block-size: 36px;
+  }
+
+  .sv-search-input {
+    width: 132px;
+  }
+
+  @media (pointer: coarse) {
+    .sv-copy-btn {
+      min-inline-size: 40px;
+      min-block-size: 40px;
+    }
+
+    .sv-search-input,
+    .sv-sort-select {
+      font-size: 1rem;
+      min-block-size: 44px;
+    }
+  }
+
+  .sv-dialog-warning {
+    border: 1px solid var(--color-warning);
+    background: color-mix(in srgb, var(--color-warning) 10%, var(--sv-surface));
+    border-radius: 8px;
+    padding: 0.625rem 0.75rem;
+    font-size: 0.875rem;
+    color: var(--sv-ink);
+  }
+
+  .sv-history-tx-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+
+  .sv-history-confirm-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
   .sv-tx-bar-right {
     flex-shrink: 0;
     display: flex;
     align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
   }
 
   .sv-tx-idle-icon {

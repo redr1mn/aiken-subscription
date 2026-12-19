@@ -33,6 +33,7 @@ export interface ProviderDashboardProps {
 }
 
 type FilterTab = "all" | VaultStatus;
+type SortOption = "overdue" | "member" | "balance_asc";
 
 function statusVariant(status: VaultStatus) {
   if (status === "active") return "success";
@@ -56,6 +57,8 @@ export function ProviderDashboard({
   const { lockedVaultKeys, runTransaction } = useTxTracker();
 
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<SortOption>("overdue");
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const tablistRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -130,6 +133,7 @@ export function ProviderDashboard({
     let collectible = 0;
     let insufficient = 0;
     let active = 0;
+    let lockedCollectibleCount = 0;
     let collectibleTotalLovelace = 0n;
     let totalLockedLovelace = 0n;
 
@@ -137,7 +141,11 @@ export function ProviderDashboard({
       totalLockedLovelace += BigInt(row.vault.balanceLovelace);
       if (row.status === "due_collectible") {
         collectible += 1;
-        collectibleTotalLovelace += BigInt(row.vault.classification.nextFeeLovelace);
+        if (lockedVaultKeys.has(row.vault.utxoKey.toLowerCase())) {
+          lockedCollectibleCount += 1;
+        } else {
+          collectibleTotalLovelace += BigInt(row.vault.classification.nextFeeLovelace);
+        }
       } else if (row.status === "due_insufficient") {
         insufficient += 1;
       } else {
@@ -150,15 +158,72 @@ export function ProviderDashboard({
       due_collectible: collectible,
       due_insufficient: insufficient,
       active,
+      lockedCollectibleCount,
       collectibleTotalLovelace,
       totalLockedLovelace,
     };
-  }, [enriched]);
+  }, [enriched, lockedVaultKeys]);
+
+  // Prune stale selected keys when vaults disappear or leave due_collectible status
+  useEffect(() => {
+    if (selectedKeys.size === 0) return;
+    const valid = new Set(
+      enriched
+        .filter((r) => r.status === "due_collectible")
+        .map((r) => r.vault.utxoKey),
+    );
+    let changed = false;
+    for (const key of selectedKeys) {
+      if (!valid.has(key)) {
+        changed = true;
+        break;
+      }
+    }
+    if (changed) {
+      setSelectedKeys((prev) => {
+        const next = new Set<string>();
+        for (const key of prev) {
+          if (valid.has(key)) next.add(key);
+        }
+        return next;
+      });
+    }
+  }, [enriched, selectedKeys]);
 
   const filtered = useMemo(() => {
-    if (activeFilter === "all") return enriched;
-    return enriched.filter((row) => row.status === activeFilter);
-  }, [enriched, activeFilter]);
+    const cleanQuery = searchQuery.trim().replace(/^#+/, "");
+    const statusRows =
+      activeFilter === "all"
+        ? enriched
+        : enriched.filter((row) => row.status === activeFilter);
+    const matched = cleanQuery
+      ? statusRows.filter((row) =>
+          String(row.vault.state.memberIndex).includes(cleanQuery),
+        )
+      : statusRows;
+
+    return [...matched].sort((a, b) => {
+      if (sortBy === "member") {
+        return a.vault.state.memberIndex - b.vault.state.memberIndex;
+      }
+      if (sortBy === "balance_asc") {
+        const diff =
+          BigInt(a.vault.balanceLovelace) - BigInt(b.vault.balanceLovelace);
+        if (diff < 0n) return -1;
+        if (diff > 0n) return 1;
+        return a.vault.state.memberIndex - b.vault.state.memberIndex;
+      }
+      // Default: overdue / due_collectible first, longest overdue first
+      const rank = (s: VaultStatus) =>
+        s === "due_collectible" ? 0 : s === "due_insufficient" ? 1 : 2;
+      const rDiff = rank(a.status) - rank(b.status);
+      if (rDiff !== 0) return rDiff;
+      if (a.msUntilDue === 0 && b.msUntilDue === 0) {
+        return a.vault.state.nextBilling - b.vault.state.nextBilling;
+      }
+      return a.msUntilDue - b.msUntilDue;
+    });
+  }, [enriched, activeFilter, searchQuery, sortBy]);
 
   const eligibleVisibleKeys = useMemo(() => {
     return filtered
@@ -348,29 +413,47 @@ export function ProviderDashboard({
         />
       ) : null}
 
-      {/* KPI Strip */}
+      {/* KPI Strip (clickable quick filters) */}
       <section className="sv-kpi-strip" aria-label="Tổng quan thu phí">
-        <div className="sv-kpi-cell">
+        <button
+          type="button"
+          className="sv-kpi-cell sv-kpi-btn"
+          aria-pressed={activeFilter === "all"}
+          onClick={() => setActiveFilter("all")}
+        >
           <span className="sv-kpi-label">Tổng số Vault</span>
           <span className="sv-kpi-value">{counts.all}</span>
           <span className="sv-kpi-note">
             Mã hội viên kế tiếp: #{chain.oracle.nextIndex}
           </span>
-        </div>
-        <div className="sv-kpi-cell">
+        </button>
+        <button
+          type="button"
+          className="sv-kpi-cell sv-kpi-btn"
+          aria-pressed={activeFilter === "due_collectible"}
+          onClick={() => setActiveFilter("due_collectible")}
+        >
           <span className="sv-kpi-label">Đến hạn — Đủ số dư</span>
           <span className="sv-kpi-value">{counts.due_collectible}</span>
           <span className="sv-kpi-note">
             Thu ngay: {formatAda(counts.collectibleTotalLovelace)} tADA
+            {counts.lockedCollectibleCount > 0
+              ? ` (${counts.lockedCollectibleCount} đang khóa)`
+              : ""}
           </span>
-        </div>
-        <div className="sv-kpi-cell">
+        </button>
+        <button
+          type="button"
+          className="sv-kpi-cell sv-kpi-btn"
+          aria-pressed={activeFilter === "due_insufficient"}
+          onClick={() => setActiveFilter("due_insufficient")}
+        >
           <span className="sv-kpi-label">Đến hạn — Thiếu số dư</span>
           <span className="sv-kpi-value">{counts.due_insufficient}</span>
           <span className="sv-kpi-note">
             Đã tính cả ngưỡng min-UTxO
           </span>
-        </div>
+        </button>
         <div className="sv-kpi-cell">
           <span className="sv-kpi-label">Tổng ADA trong Vault</span>
           <span className="sv-kpi-value">
@@ -467,17 +550,42 @@ export function ProviderDashboard({
           <h2 id="provider-vault-list-heading" className="sv-section-title">
             Danh sách gói thuê bao
           </h2>
-          {canCollect && eligibleVisibleKeys.length > 0 ? (
-            <label className="sv-mobile-select-all">
+          <div className="sv-table-controls">
+            <label className="sv-search-wrap">
+              <span className="sr-only">Tìm theo mã hội viên</span>
               <input
-                type="checkbox"
-                className="sv-checkbox"
-                checked={allEligibleVisibleSelected}
-                onChange={toggleAllVisible}
+                type="search"
+                className="sv-search-input"
+                placeholder="Tìm mã #N..."
+                inputMode="numeric"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
               />
-              <span>Chọn tất cả ({eligibleVisibleKeys.length})</span>
             </label>
-          ) : null}
+            <label className="sv-sort-wrap">
+              <span className="sr-only">Sắp xếp danh sách</span>
+              <select
+                className="sv-sort-select"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+              >
+                <option value="overdue">Sắp xếp: Ưu tiên quá hạn</option>
+                <option value="member">Sắp xếp: Mã hội viên</option>
+                <option value="balance_asc">Sắp xếp: Số dư thấp → cao</option>
+              </select>
+            </label>
+            {canCollect && eligibleVisibleKeys.length > 0 ? (
+              <label className="sv-mobile-select-all">
+                <input
+                  type="checkbox"
+                  className="sv-checkbox"
+                  checked={allEligibleVisibleSelected}
+                  onChange={toggleAllVisible}
+                />
+                <span>Chọn tất cả ({eligibleVisibleKeys.length})</span>
+              </label>
+            ) : null}
+          </div>
         </div>
         <div className="sv-table-toolbar">
           <div
@@ -621,7 +729,7 @@ export function ProviderDashboard({
                           />
                           <Text type="supporting" color="secondary" hasTabularNumbers>
                             {msUntilDue === 0
-                              ? "Sẵn sàng đối chiếu hạn"
+                              ? `Quá hạn ${formatCountdown(Math.max(0, nowMs - vault.state.nextBilling))}`
                               : `Còn ${formatCountdown(msUntilDue)}`}
                           </Text>
                         </Stack>

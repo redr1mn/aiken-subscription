@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Clock, ExternalLink, History, Trash2 } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { Clock, ExternalLink, History, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -20,11 +20,15 @@ import {
   shortenTxHash,
 } from "@/lib/format";
 import type { TxTrackerItem } from "@/lib/types";
+import { CopyButton } from "./CopyButton";
 
 export interface TxHistoryDrawerProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   items: TxTrackerItem[];
+  isScopedToWallet: boolean;
+  recheckingIds: Set<string>;
+  onRecheck: (id: string) => void;
   onClearHistory: () => void;
   renderPhaseBadge: (item: TxTrackerItem) => React.ReactNode;
 }
@@ -45,10 +49,20 @@ export function TxHistoryDrawer({
   isOpen,
   onOpenChange,
   items,
+  isScopedToWallet,
+  recheckingIds,
+  onRecheck,
   onClearHistory,
   renderPhaseBadge,
 }: TxHistoryDrawerProps) {
   const [filter, setFilter] = useState<HistoryFilter>("all");
+  const [confirmingClear, setConfirmingClear] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setConfirmingClear(false);
+    }
+  }, [isOpen]);
 
   const filteredItems = useMemo(() => {
     if (filter === "all") return items;
@@ -79,7 +93,11 @@ export function TxHistoryDrawer({
         header={
           <DrawerHeader
             title={`Lịch sử giao dịch (${items.length})`}
-            subtitle="Hiển thị theo thứ tự mới nhất trước"
+            subtitle={
+              isScopedToWallet
+                ? "Giao dịch của ví đang kết nối (mới nhất trước)"
+                : "Tất cả giao dịch đã lưu trên trình duyệt này"
+            }
             onOpenChange={onOpenChange}
           />
         }
@@ -174,21 +192,44 @@ export function TxHistoryDrawer({
                           </div>
 
                           {item.txHash ? (
-                            <a
-                              className="sv-link sv-history-explorer"
-                              href={cardanoscanTxUrl(item.txHash)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              <span className="mono-data">
-                                {shortenTxHash(item.txHash)}
-                              </span>
-                              <ExternalLink
-                                size={12}
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                            </a>
+                            <div className="sv-history-tx-actions">
+                              {item.phase === "timeout" ? (
+                                <Button
+                                  label={
+                                    recheckingIds.has(item.id)
+                                      ? "Đang kiểm tra..."
+                                      : "Kiểm tra lại"
+                                  }
+                                  variant="ghost"
+                                  size="sm"
+                                  isLoading={recheckingIds.has(item.id)}
+                                  icon={
+                                    <RefreshCw
+                                      size={12}
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                  }
+                                  onClick={() => onRecheck(item.id)}
+                                />
+                              ) : null}
+                              <a
+                                className="sv-link sv-history-explorer"
+                                href={cardanoscanTxUrl(item.txHash)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <span className="mono-data">
+                                  {shortenTxHash(item.txHash)}
+                                </span>
+                                <ExternalLink
+                                  size={12}
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                              </a>
+                              <CopyButton value={item.txHash} label="TxHash" />
+                            </div>
                           ) : null}
                         </div>
 
@@ -225,18 +266,40 @@ export function TxHistoryDrawer({
           <LayoutFooter hasDivider>
             <div className="sv-history-footer">
               <Text type="supporting" color="secondary">
-                Chỉ dọn danh sách lưu trên trình duyệt, không ảnh hưởng dữ liệu
-                on-chain.
+                {confirmingClear
+                  ? `Xóa ${clearableCount} giao dịch đã lưu trên trình duyệt này? Không ảnh hưởng dữ liệu on-chain.`
+                  : "Chỉ dọn danh sách lưu trên trình duyệt, không ảnh hưởng dữ liệu on-chain."}
               </Text>
-              <Button
-                label="Xóa lịch sử cục bộ"
-                variant="ghost"
-                size="sm"
-                className="sv-btn-danger-outline"
-                icon={<Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />}
-                isDisabled={clearableCount === 0}
-                onClick={onClearHistory}
-              />
+              {confirmingClear ? (
+                <div className="sv-history-confirm-row">
+                  <Button
+                    label="Hủy"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setConfirmingClear(false)}
+                  />
+                  <Button
+                    label={`Xác nhận xóa (${clearableCount})`}
+                    variant="destructive"
+                    size="sm"
+                    icon={<Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />}
+                    onClick={() => {
+                      onClearHistory();
+                      setConfirmingClear(false);
+                    }}
+                  />
+                </div>
+              ) : (
+                <Button
+                  label="Xóa lịch sử cục bộ"
+                  variant="ghost"
+                  size="sm"
+                  className="sv-btn-danger-outline"
+                  icon={<Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />}
+                  isDisabled={clearableCount === 0}
+                  onClick={() => setConfirmingClear(true)}
+                />
+              )}
             </div>
           </LayoutFooter>
         }

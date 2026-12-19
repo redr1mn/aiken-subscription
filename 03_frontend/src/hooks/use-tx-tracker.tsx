@@ -68,8 +68,10 @@ export interface TxTrackerContextValue {
   items: TxTrackerItem[];
   lockedVaultKeys: Set<string>;
   oracleLocked: boolean;
+  recheckingIds: Set<string>;
   announcement: string;
   runTransaction: (options: RunTxOptions) => Promise<boolean>;
+  recheckTxStatus: (id: string) => Promise<boolean>;
   clearHistory: (targetWalletKey?: string | null) => void;
 }
 
@@ -107,6 +109,48 @@ function normalizeClientError(err: unknown): FriendlyErrorPayload {
       raw,
     };
   }
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("networkerror") ||
+    lower.includes("load failed")
+  ) {
+    return {
+      title: "Mất kết nối tới máy chủ ứng dụng",
+      message:
+        "Không thể gửi yêu cầu dựng hoặc gửi giao dịch do lỗi kết nối mạng.",
+      recovery:
+        "Kiểm tra kết nối internet hoặc máy chủ Next.js rồi thử lại (nút đã tự mở khóa).",
+      raw,
+    };
+  }
+  if (
+    lower.includes("insufficient") ||
+    lower.includes("utxo balance insufficient") ||
+    lower.includes("not enough ada")
+  ) {
+    return {
+      title: "Số dư ví không đủ",
+      message:
+        "Ví không có đủ tADA khả dụng để thanh toán khoản này kèm phí mạng và min-UTxO.",
+      recovery:
+        "Giảm số tiền nạp hoặc nhận thêm tADA từ Cardano Preprod Faucet rồi thử lại.",
+      raw,
+    };
+  }
+  if (
+    lower.includes("badinputsutxo") ||
+    lower.includes("utxo not found") ||
+    lower.includes("stale")
+  ) {
+    return {
+      title: "UTxO đã thay đổi trên chuỗi",
+      message:
+        "Trạng thái Vault hoặc ví vừa được cập nhật bởi giao dịch khác.",
+      recovery:
+        "Nhấn Làm mới để đồng bộ UTxO mới nhất trước khi thực hiện lại.",
+      raw,
+    };
+  }
   return {
     title: "Giao dịch không thành công",
     message: "Không thể hoàn tất quá trình dựng, ký hoặc gửi giao dịch.",
@@ -122,7 +166,10 @@ function wait(ms: number): Promise<void> {
 export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
   const { walletKey } = useWallet();
   const [items, setItems] = useState<TxTrackerItem[]>([]);
+  const [recheckingIds, setRecheckingIds] = useState<Set<string>>(new Set());
   const [announcement, setAnnouncement] = useState("");
+  const itemsRef = useRef<TxTrackerItem[]>([]);
+  itemsRef.current = items;
   const activeVaultLocksRef = useRef<Set<string>>(new Set());
   const activeOracleLockRef = useRef(false);
   const hasHydratedRef = useRef(false);
@@ -169,7 +216,7 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
                   ...normalized,
                   phase: "timeout",
                   detail:
-                    "Trang đã tải lại trong lúc chờ xác nhận — đang kiểm tra lại trạng thái trên Preprod.",
+                    "Trang đã tải lại trong lúc chờ xác nhận. Kiểm tra nhanh 1 lần chưa thấy block — hãy bấm Kiểm tra lại hoặc mở Cardanoscan.",
                 });
                 toRecheck.push({ id: normalized.id, txHash: normalized.txHash });
               } else {
@@ -321,6 +368,19 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
           setAnnouncement(`${options.label} thất bại: ${errPayload.title}.`);
           releaseLocks(vaultKeys, lockOracle);
           return false;
+        }
+
+        // Keep label/memberIndex synced with actual on-chain index assigned during build
+        const builtMemberIndex =
+          typeof buildJson.summary?.memberIndex === "number"
+            ? buildJson.summary.memberIndex
+            : undefined;
+        if (options.kind === "subscribe" && builtMemberIndex !== undefined) {
+          updateItem(id, {
+            memberIndex: builtMemberIndex,
+            memberDisplay: `Member #${builtMemberIndex}`,
+            label: `Đăng ký Member #${builtMemberIndex}`,
+          });
         }
 
         // 2. Request CIP-30 wallet signature
@@ -539,6 +599,73 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
     [acquireLocks, releaseLocks, updateItem, walletKey],
   );
 
+  const recheckTxStatus = useCallback(
+    async (id: string): Promise<boolean> => {
+      const target = itemsRef.current.find((item) => item.id === id);
+      if (!target?.txHash) return false;
+      const txHash = target.txHash;
+
+      setRecheckingIds((prev) => new Set(prev).add(id));
+      try {
+        const res = await fetch(
+          `/api/tx/status?txHash=${encodeURIComponent(txHash)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) {
+          let errPayload: FriendlyErrorPayload = {
+            title: `Không kiểm tra được trạng thái (HTTP ${res.status})`,
+            message: "Máy chủ Blockfrost tạm thời trả về lỗi.",
+            recovery:
+              "Mở Cardanoscan Preprod để kiểm tra trực tiếp hoặc thử lại sau vài giây.",
+            raw: `HTTP ${res.status} from /api/tx/status`,
+          };
+          try {
+            const json = (await res.json()) as { error?: FriendlyErrorPayload };
+            if (json?.error) errPayload = json.error;
+          } catch {
+            // Keep HTTP fallback
+          }
+          updateItem(id, {
+            detail: `${errPayload.title}. Thử lại hoặc kiểm tra trên Cardanoscan.`,
+            error: errPayload,
+          });
+          setAnnouncement(`${target.label}: ${errPayload.title}.`);
+          return false;
+        }
+        const status = (await res.json()) as TxStatusResponse;
+        if (status.confirmed) {
+          updateItem(id, {
+            phase: "confirmed",
+            txHash,
+            error: undefined,
+            detail: "Đã xác nhận trên Preprod. Nhấn Làm mới nếu số dư chưa cập nhật.",
+          });
+          setAnnouncement(`${target.label}: đã xác nhận trên Preprod.`);
+          return true;
+        }
+        updateItem(id, {
+          detail:
+            "Giao dịch vẫn chưa xuất hiện trong block Preprod. Có thể đang chờ mempool — thử kiểm tra lại sau ít giây hoặc xem Cardanoscan.",
+        });
+        setAnnouncement(`${target.label}: vẫn chưa xác nhận trên Preprod.`);
+        return false;
+      } catch {
+        updateItem(id, {
+          detail:
+            "Không thể kết nối máy chủ khi kiểm tra lại trạng thái. Thử lại sau hoặc xem Cardanoscan.",
+        });
+        return false;
+      } finally {
+        setRecheckingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+    },
+    [updateItem],
+  );
+
   const clearHistory = useCallback((targetWalletKey?: string | null) => {
     setItems((prev) =>
       prev.filter((item) => {
@@ -567,11 +694,22 @@ export function TxTrackerProvider({ children }: { children: React.ReactNode }) {
       items,
       lockedVaultKeys,
       oracleLocked,
+      recheckingIds,
       announcement,
       runTransaction,
+      recheckTxStatus,
       clearHistory,
     }),
-    [items, lockedVaultKeys, oracleLocked, announcement, runTransaction, clearHistory],
+    [
+      items,
+      lockedVaultKeys,
+      oracleLocked,
+      recheckingIds,
+      announcement,
+      runTransaction,
+      recheckTxStatus,
+      clearHistory,
+    ],
   );
 
   return (

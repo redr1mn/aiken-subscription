@@ -15,6 +15,7 @@ import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { useWallet } from "@/hooks/use-wallet";
 import { formatAda, shortenAddress } from "@/lib/format";
+import { CopyButton } from "./CopyButton";
 
 function positionFallbackPanel(
   trigger: HTMLElement | null,
@@ -233,8 +234,11 @@ export function WalletMenu() {
               />
             </Stack>
 
-            <div className="mono-data" style={{ wordBreak: "break-all" }}>
-              {address}
+            <div className="sv-copy-row">
+              <div className="mono-data" style={{ wordBreak: "break-all" }}>
+                {address}
+              </div>
+              <CopyButton value={address} label="địa chỉ ví" />
             </div>
 
             <div className="sv-ledger" style={{ paddingBlock: "0.5rem" }}>

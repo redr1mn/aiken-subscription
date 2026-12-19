@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -9,6 +9,7 @@ import {
   ExternalLink,
   History,
   Loader2,
+  RefreshCw,
 } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
@@ -25,6 +26,7 @@ import {
   shortenTxHash,
 } from "@/lib/format";
 import type { TxTrackerItem } from "@/lib/types";
+import { CopyButton } from "./CopyButton";
 import { TxHistoryDrawer } from "./TxHistoryDrawer";
 
 const STEP_LABELS = [
@@ -166,17 +168,12 @@ function TxProgressStepper({ item }: { item: TxTrackerItem }) {
 
 export function TxStatusTray({ nowMs }: { nowMs: number }) {
   const { walletKey } = useWallet();
-  const { items, announcement, clearHistory } = useTxTracker();
+  const { items, recheckingIds, announcement, recheckTxStatus, clearHistory } =
+    useTxTracker();
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
-  useEffect(() => {
-    if (!walletKey) {
-      setIsHistoryOpen(false);
-    }
-  }, [walletKey]);
-
-  const walletItems = useMemo(
-    () => (walletKey ? items.filter((item) => item.walletKey === walletKey) : []),
+  const visibleHistoryItems = useMemo(
+    () => (walletKey ? items.filter((item) => item.walletKey === walletKey) : items),
     [items, walletKey],
   );
 
@@ -188,9 +185,10 @@ export function TxStatusTray({ nowMs }: { nowMs: number }) {
   const activeInFlightItem = inFlightItems[0] ?? null;
   const secondaryInFlightItems = inFlightItems.slice(1);
 
-  const displayItem = activeInFlightItem ?? (walletKey ? walletItems[0] ?? null : null);
+  const displayItem = activeInFlightItem ?? visibleHistoryItems[0] ?? null;
   const isOtherWalletInFlight = Boolean(
     activeInFlightItem &&
+      walletKey &&
       activeInFlightItem.walletKey &&
       activeInFlightItem.walletKey !== walletKey,
   );
@@ -198,6 +196,9 @@ export function TxStatusTray({ nowMs }: { nowMs: number }) {
   const isConfirmed = displayItem?.phase === "confirmed";
   const isInFlight =
     displayItem !== null && isInFlightPhase(displayItem.phase);
+  const isRecheckingDisplay = displayItem
+    ? recheckingIds.has(displayItem.id)
+    : false;
 
   const actionLabel = displayItem
     ? getTxActionLabel(displayItem.kind, displayItem.isThirdParty)
@@ -215,7 +216,8 @@ export function TxStatusTray({ nowMs }: { nowMs: number }) {
       )
     : "";
 
-  const shouldShowBar = Boolean(walletKey) || Boolean(activeInFlightItem);
+  const shouldShowBar =
+    Boolean(walletKey) || Boolean(activeInFlightItem) || items.length > 0;
 
   return (
     <>
@@ -298,23 +300,34 @@ export function TxStatusTray({ nowMs }: { nowMs: number }) {
                           aria-hidden="true"
                         />
                       </a>
+                      <CopyButton value={displayItem.txHash} label="TxHash" />
                     </>
                   ) : null}
                 </>
               )}
             </div>
 
-            {walletKey ? (
-              <div className="sv-tx-bar-right">
+            <div className="sv-tx-bar-right">
+              {displayItem?.phase === "timeout" && displayItem.txHash ? (
                 <Button
-                  label={`Lịch sử giao dịch (${walletItems.length})`}
-                  variant="secondary"
+                  label={isRecheckingDisplay ? "Đang kiểm tra..." : "Kiểm tra lại"}
+                  variant="ghost"
                   size="sm"
-                  icon={<History size={14} strokeWidth={1.75} aria-hidden="true" />}
-                  onClick={() => setIsHistoryOpen(true)}
+                  isLoading={isRecheckingDisplay}
+                  icon={
+                    <RefreshCw size={13} strokeWidth={1.75} aria-hidden="true" />
+                  }
+                  onClick={() => void recheckTxStatus(displayItem.id)}
                 />
-              </div>
-            ) : null}
+              ) : null}
+              <Button
+                label={`Lịch sử giao dịch (${visibleHistoryItems.length})`}
+                variant="secondary"
+                size="sm"
+                icon={<History size={14} strokeWidth={1.75} aria-hidden="true" />}
+                onClick={() => setIsHistoryOpen(true)}
+              />
+            </div>
           </div>
 
           {displayItem && !isConfirmed ? (
@@ -419,15 +432,16 @@ export function TxStatusTray({ nowMs }: { nowMs: number }) {
         </section>
       ) : null}
 
-      {walletKey ? (
-        <TxHistoryDrawer
-          isOpen={isHistoryOpen}
-          onOpenChange={setIsHistoryOpen}
-          items={walletItems}
-          onClearHistory={() => clearHistory(walletKey)}
-          renderPhaseBadge={renderPhaseBadge}
-        />
-      ) : null}
+      <TxHistoryDrawer
+        isOpen={isHistoryOpen}
+        onOpenChange={setIsHistoryOpen}
+        items={visibleHistoryItems}
+        isScopedToWallet={Boolean(walletKey)}
+        recheckingIds={recheckingIds}
+        onRecheck={(id) => void recheckTxStatus(id)}
+        onClearHistory={() => clearHistory(walletKey)}
+        renderPhaseBadge={renderPhaseBadge}
+      />
     </>
   );
 }

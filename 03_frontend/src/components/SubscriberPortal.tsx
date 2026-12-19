@@ -39,6 +39,7 @@ import {
 } from "@/lib/format";
 import type { ChainStateResponse, SerializedVaultRecord } from "@/lib/types";
 import { CancelDialog } from "./CancelDialog";
+import { CopyButton } from "./CopyButton";
 
 export interface SubscriberPortalProps {
   chain: ChainStateResponse;
@@ -143,7 +144,6 @@ export function SubscriberPortal({
   const [lookupTopUpAmount, setLookupTopUpAmount] = useState("10");
   const [lookupTouched, setLookupTouched] = useState(false);
   const [lookupAmountTouched, setLookupAmountTouched] = useState(false);
-  const [lookupSubmitHint, setLookupSubmitHint] = useState<string | null>(null);
 
   // Destructive Cancel dialog target
   const [cancelTarget, setCancelTarget] = useState<SerializedVaultRecord | null>(
@@ -176,14 +176,26 @@ export function SubscriberPortal({
     Boolean(address) &&
     parsedLookupTopUp !== null &&
     parsedLookupTopUp > walletLovelace;
+  const vaultRangeHint = useMemo(() => {
+    if (chain.vaults.length === 0) return null;
+    const indices = chain.vaults.map((v) => v.state.memberIndex);
+    const minIdx = Math.min(...indices);
+    const maxIdx = Math.max(...indices);
+    return minIdx === maxIdx
+      ? `Hiện có Member #${minIdx}.`
+      : `Hiện có Member #${minIdx}–#${maxIdx}.`;
+  }, [chain.vaults]);
+
   const lookupMemberError =
     lookupFormatInvalid
       ? "Mã hội viên phải là số nguyên dương (ví dụ: 4)."
-      : lookupClean.length > 0 && !lookedUpVault
-        ? `Không tìm thấy Member #${lookupClean} trên chuỗi.`
-        : lookupTouched && lookupClean.length === 0
-          ? "Nhập mã hội viên cần nạp hộ (ví dụ: 4)."
-          : null;
+      : lookupClean.length > 0 && Number(lookupClean) < 1
+        ? "Mã hội viên phải bắt đầu từ #1 trở lên."
+        : lookupClean.length > 0 && !lookedUpVault
+          ? `Không tìm thấy Member #${lookupClean} trên chuỗi.${vaultRangeHint ? ` ${vaultRangeHint}` : ""}`
+          : lookupTouched && lookupClean.length === 0
+            ? "Nhập mã hội viên cần nạp hộ (ví dụ: 4)."
+            : null;
   const lookupAmountError = lookupAmountParsed.error
     ? lookupAmountParsed.error
     : lookupAmountTouched && !lookupTopUpAmount.trim()
@@ -409,7 +421,9 @@ export function SubscriberPortal({
             <div className="sv-ledger-row">
               <span className="sv-ledger-label">Tiền cọc gửi vào Vault</span>
               <span className="sv-ledger-value">
-                {subscribeDisplay.totalFormatted} tADA
+                {parsedDeposit !== null
+                  ? `${subscribeDisplay.totalFormatted} tADA`
+                  : "—"}
               </span>
             </div>
             <div className="sv-ledger-row">
@@ -432,16 +446,28 @@ export function SubscriberPortal({
                 {depositValid ? ` (đủ ~${subscribeCoveredCycles} kỳ)` : ""}
               </span>
               <span className="sv-ledger-value">
-                {subscribeDisplay.availableFormatted} tADA
+                {parsedDeposit !== null
+                  ? `${subscribeDisplay.availableFormatted} tADA`
+                  : "—"}
               </span>
             </div>
             <div className="sv-ledger-row sv-ledger-total">
               <span>Tổng chi ban đầu (chưa gồm phí mạng)</span>
               <span className="sv-ledger-value">
-                {formatAda(totalOutOfPocket)} tADA
+                {parsedDeposit !== null
+                  ? `${formatAda(totalOutOfPocket)} tADA`
+                  : "—"}
               </span>
             </div>
           </div>
+
+          {depositValid && subscribeCoveredCycles === 0 ? (
+            <p className="sv-field-hint tabular">
+              Lưu ý: Phần khả dụng ({subscribeDisplay.availableFormatted} tADA)
+              chưa đủ trả chu kỳ gia hạn thứ 2 ({formatAda(baseFeeLovelace)}{" "}
+              tADA). Bạn vẫn có thể nạp thêm sau.
+            </p>
+          ) : null}
 
           <Button
             type="submit"
@@ -715,14 +741,16 @@ export function SubscriberPortal({
                         type="supporting"
                         color="secondary"
                         style={
-                          live.msUntilDue === 0
-                            ? { color: "var(--color-text-warning)", fontWeight: 500 }
-                            : undefined
+                          live.status === "due_insufficient"
+                            ? { color: "var(--color-text-error)", fontWeight: 500 }
+                            : live.msUntilDue === 0
+                              ? { color: "var(--color-text-warning)", fontWeight: 500 }
+                              : undefined
                         }
                         hasTabularNumbers
                       >
                         {live.msUntilDue === 0
-                          ? "Đã đến hạn thu phí"
+                          ? `Quá hạn ${formatCountdown(Math.max(0, nowMs - vault.state.nextBilling))}`
                           : `Còn ${formatCountdown(live.msUntilDue)}`}
                       </Text>
                     </Stack>
@@ -749,9 +777,18 @@ export function SubscriberPortal({
                       <div className="sv-metric-value">
                         {vaultDisplay.availableFormatted} tADA
                       </div>
-                      <div className="sv-metric-sub">
-                        Phí kỳ tới: {formatAda(vault.classification.nextFeeLovelace)}{" "}
-                        tADA
+                      <div
+                        className="sv-metric-sub"
+                        style={
+                          live.status === "due_insufficient"
+                            ? { color: "var(--color-text-error)", fontWeight: 500 }
+                            : undefined
+                        }
+                      >
+                        {live.status === "due_insufficient" &&
+                        vault.classification.shortfallLovelace !== "0"
+                          ? `Thiếu ${shortfallCeilText} tADA (phí ${formatAda(vault.classification.nextFeeLovelace)})`
+                          : `Phí kỳ tới: ${formatAda(vault.classification.nextFeeLovelace)} tADA`}
                       </div>
                     </div>
                     <div>
@@ -760,10 +797,7 @@ export function SubscriberPortal({
                         {vault.state.paidCycles} kỳ
                       </div>
                       <div className="sv-metric-sub">
-                        {vault.classification.shortfallLovelace !== "0" &&
-                        live.status === "due_insufficient"
-                          ? `Thiếu ${shortfallCeilText} tADA`
-                          : `Kỳ ${vault.classification.nextCycle}: ${vault.classification.nextTier}`}
+                        {`Kỳ ${vault.classification.nextCycle}: ${vault.classification.nextTier}`}
                       </div>
                     </div>
                   </div>
@@ -962,20 +996,31 @@ export function SubscriberPortal({
                     <div className="sv-tech-details-body">
                       <div className="sv-ledger-row">
                         <span className="sv-ledger-label">Reference NFT (100)</span>
-                        <span className="mono-data">
-                          {shortenTxHash(vault.refUnit)}
+                        <span className="sv-copy-row mono-data">
+                          <span>{shortenTxHash(vault.refUnit)}</span>
+                          <CopyButton
+                            value={vault.refUnit}
+                            label="Reference NFT (100)"
+                          />
                         </span>
                       </div>
                       <div className="sv-ledger-row">
                         <span className="sv-ledger-label">User NFT (222)</span>
-                        <span className="mono-data">
-                          {shortenTxHash(vault.userUnit)}
+                        <span className="sv-copy-row mono-data">
+                          <span>{shortenTxHash(vault.userUnit)}</span>
+                          <CopyButton
+                            value={vault.userUnit}
+                            label="User NFT (222)"
+                          />
                         </span>
                       </div>
                       <div className="sv-ledger-row">
                         <span className="sv-ledger-label">UTxO Vault</span>
-                        <span className="mono-data">
-                          {shortenTxHash(utxoTxHash ?? "")}#{utxoOutIdx ?? "0"}
+                        <span className="sv-copy-row mono-data">
+                          <span>
+                            {shortenTxHash(utxoTxHash ?? "")}#{utxoOutIdx ?? "0"}
+                          </span>
+                          <CopyButton value={vault.utxoKey} label="UTxO Vault" />
                         </span>
                       </div>
                     </div>
@@ -1016,7 +1061,24 @@ export function SubscriberPortal({
             </p>
           </Stack>
 
-          <div className="sv-lookup-form">
+          <form
+            className="sv-lookup-form"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              setLookupTouched(true);
+              setLookupAmountTouched(true);
+              if (
+                !lookedUpVault ||
+                !parsedLookupTopUp ||
+                lookupInsufficientWallet ||
+                !canSignLive
+              ) {
+                return;
+              }
+              void handleTopUp(lookedUpVault, lookupTopUpAmount, true);
+            }}
+          >
             <div className="sv-lookup-field-id">
               <TextInput
                 label="Mã hội viên (ví dụ: 4)"
@@ -1024,7 +1086,6 @@ export function SubscriberPortal({
                 value={lookupInput}
                 onChange={(val) => {
                   setLookupInput(val.replace(/^#+/, ""));
-                  setLookupSubmitHint(null);
                 }}
                 onBlur={() => setLookupTouched(true)}
                 inputMode="numeric"
@@ -1045,7 +1106,6 @@ export function SubscriberPortal({
                 value={lookupTopUpAmount}
                 onChange={(val) => {
                   setLookupTopUpAmount(val);
-                  setLookupSubmitHint(null);
                 }}
                 onBlur={() => setLookupAmountTouched(true)}
                 inputMode="decimal"
@@ -1061,40 +1121,32 @@ export function SubscriberPortal({
             </div>
             <div className="sv-lookup-submit">
               <Button
+                type="submit"
                 label={isLookedUpLocked ? "Đang khóa..." : "Nạp hộ ngay"}
                 variant="primary"
                 size="md"
                 icon={<ArrowUpRight size={15} strokeWidth={1.75} aria-hidden="true" />}
                 isDisabled={
+                  !canSignLive ||
                   !lookedUpVault ||
                   !parsedLookupTopUp ||
                   lookupInsufficientWallet ||
                   isLookedUpLocked
                 }
                 isLoading={isLookedUpLocked}
-                onClick={() => {
-                  setLookupTouched(true);
-                  setLookupAmountTouched(true);
-                  if (
-                    !lookedUpVault ||
-                    !parsedLookupTopUp ||
-                    lookupInsufficientWallet
-                  ) {
-                    return;
-                  }
-                  if (!canSignLive) {
-                    setLookupSubmitHint(
-                      lookupBaseBlockReason ??
-                        "Kết nối ví Preprod đã cấu hình để ký giao dịch nạp hộ.",
-                    );
-                    return;
-                  }
-                  setLookupSubmitHint(null);
-                  void handleTopUp(lookedUpVault, lookupTopUpAmount, true);
-                }}
               />
             </div>
-          </div>
+          </form>
+
+          {vaultRangeHint && !lookupMemberError ? (
+            <p className="sv-field-hint tabular">{vaultRangeHint}</p>
+          ) : null}
+
+          {lookupBaseBlockReason ? (
+            <Text type="supporting" color="secondary">
+              {lookupBaseBlockReason}
+            </Text>
+          ) : null}
 
           {lookupAmountParsed.usedCommaDecimal &&
           parsedLookupTopUp !== null &&
@@ -1116,6 +1168,9 @@ export function SubscriberPortal({
                   lookedUpVault.classification.minUtxoLovelace,
                   true,
                 );
+                const lookupShortfallCeil = formatAdaCeil(
+                  lookedUpVault.classification.shortfallLovelace,
+                );
                 return (
                   <div className="sv-lookup-preview" aria-live="polite">
                     <Stack
@@ -1126,7 +1181,8 @@ export function SubscriberPortal({
                     >
                       <strong className="tabular">
                         Member #{lookedUpVault.state.memberIndex} ·{" "}
-                        {lookedUpVault.tier}
+                        {lookedUpVault.tier} · Đã đóng{" "}
+                        {lookedUpVault.state.paidCycles} kỳ
                       </strong>
                       <Badge
                         variant={statusBadgeVariant(live.status)}
@@ -1136,30 +1192,48 @@ export function SubscriberPortal({
                     <p className="sv-lookup-preview-meta tabular">
                       Số dư {previewDisplay.totalFormatted} tADA · min-UTxO{" "}
                       {previewDisplay.minUtxoFormatted} tADA · Khả dụng{" "}
-                      {previewDisplay.availableFormatted} tADA
+                      {previewDisplay.availableFormatted} tADA ·{" "}
+                      {live.msUntilDue === 0
+                        ? `Quá hạn ${formatCountdown(Math.max(0, nowMs - lookedUpVault.state.nextBilling))}`
+                        : `Còn ${formatCountdown(live.msUntilDue)}`}
                     </p>
                     {live.status === "due_insufficient" ? (
-                      <p
-                        className="sv-lookup-preview-meta tabular"
-                        style={{ color: "var(--color-text-error)", fontWeight: 500 }}
+                      <Stack
+                        direction="horizontal"
+                        align="center"
+                        gap={2}
+                        wrap="wrap"
                       >
-                        Cần nạp thêm tối thiểu{" "}
-                        {formatAdaCeil(
-                          lookedUpVault.classification.shortfallLovelace,
-                        )}{" "}
-                        tADA để thu được kỳ {lookedUpVault.classification.nextCycle}.
-                      </p>
+                        <p
+                          className="sv-lookup-preview-meta tabular"
+                          style={{
+                            color: "var(--color-text-error)",
+                            fontWeight: 500,
+                          }}
+                        >
+                          Cần nạp thêm tối thiểu {lookupShortfallCeil} tADA để
+                          thu được kỳ {lookedUpVault.classification.nextCycle}.
+                        </p>
+                        <button
+                          type="button"
+                          className="sv-chip"
+                          aria-pressed={
+                            lookupTopUpAmount.trim() === lookupShortfallCeil
+                          }
+                          disabled={isLookedUpLocked}
+                          onClick={() => {
+                            setLookupTopUpAmount(lookupShortfallCeil);
+                            setLookupAmountTouched(true);
+                          }}
+                        >
+                          Bù đủ (+{lookupShortfallCeil} tADA)
+                        </button>
+                      </Stack>
                     ) : null}
                   </div>
                 );
               })()
             : null}
-
-          {lookupSubmitHint ? (
-            <Text type="supporting" color="secondary">
-              {lookupSubmitHint}
-            </Text>
-          ) : null}
         </Stack>
       </Card>
 
