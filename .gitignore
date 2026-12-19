@@ -3,6 +3,8 @@
 01_onchain/build/
 .next/
 dist/
+*.tsbuildinfo
+03_frontend/next-env.d.ts
 
 # Env & secrets
 **/.env
